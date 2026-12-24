@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', '.orchestrator/**', 'public/wasm/**', 'coverage/**'],
+    ignores: ['dist/**', '.orchestrator/**', 'public/**', 'coverage/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,

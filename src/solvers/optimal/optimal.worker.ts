@@ -50,12 +50,34 @@ export interface OptimalWorkerDependencies {
   readonly verbosity?: number;
 }
 
-export function resolveOptimalModuleUrl(tier: WasmTier, origin: string): string {
-  return new URL(`/wasm/cubeopt/${tier}.mjs`, origin).href;
+function normalizeBasePath(basePath: string): string {
+  const trimmed = basePath.trim();
+  if (trimmed.length === 0 || trimmed === '/') {
+    return '/';
+  }
+  const withLeadingSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withLeadingSlash.endsWith('/') ? withLeadingSlash : `${withLeadingSlash}/`;
 }
 
-export function createOptimalLocateFile(origin: string): (file: string) => string {
-  const baseUrl = `${origin.replace(/\/+$/, '')}/wasm/cubeopt/`;
+function getDefaultBasePath(): string {
+  return normalizeBasePath(import.meta.env.BASE_URL);
+}
+
+export function resolveOptimalModuleUrl(
+  tier: WasmTier,
+  origin: string,
+  basePath: string = getDefaultBasePath(),
+): string {
+  const normalizedBase = normalizeBasePath(basePath);
+  return new URL(`${normalizedBase}wasm/cubeopt/${tier}.mjs`, origin).href;
+}
+
+export function createOptimalLocateFile(
+  origin: string,
+  basePath: string = getDefaultBasePath(),
+): (file: string) => string {
+  const normalizedBase = normalizeBasePath(basePath);
+  const baseUrl = new URL(`${normalizedBase}wasm/cubeopt/`, origin).href;
   return (file: string): string => new URL(file, baseUrl).href;
 }
 

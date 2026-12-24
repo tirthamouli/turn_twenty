@@ -1546,6 +1546,24 @@ describe('T05: optimal.worker.ts Zero-Cheat FaceletString bridge, URL helpers & 
     expect(locate('cube48opt3.wasm')).toBe(
       'https://turn20.local/wasm/cubeopt/cube48opt3.wasm',
     );
+
+    expect(
+      resolveOptimalModuleUrl('cube48opt1', 'https://tirthamouli.github.io', '/turn_twenty/'),
+    ).toBe('https://tirthamouli.github.io/turn_twenty/wasm/cubeopt/cube48opt1.mjs');
+    expect(
+      resolveOptimalModuleUrl('cube48opt3', 'https://tirthamouli.github.io', '/turn_twenty'),
+    ).toBe('https://tirthamouli.github.io/turn_twenty/wasm/cubeopt/cube48opt3.mjs');
+
+    const locateSubpath = createOptimalLocateFile(
+      'https://tirthamouli.github.io',
+      '/turn_twenty/',
+    );
+    expect(locateSubpath('cube48opt1.wasm')).toBe(
+      'https://tirthamouli.github.io/turn_twenty/wasm/cubeopt/cube48opt1.wasm',
+    );
+    expect(locateSubpath('cube48opt3.wasm')).toBe(
+      'https://tirthamouli.github.io/turn_twenty/wasm/cubeopt/cube48opt3.wasm',
+    );
   });
 
   it('bridges history-stripped random-state FaceletStrings via Kociemba -> invertMoves -> solve_scramble with live progress and Core verification', async () => {

@@ -8,6 +8,10 @@
 
 *Zero scramble-history cheating. Zero quaternion drift. Two brains in your browser.*
 
+[![Live Demo — Play Turn20](https://img.shields.io/badge/Live_Demo-Play_Turn20-4F46E5?style=for-the-badge&logo=githubpages&logoColor=white)](https://tirthamouli.github.io/turn_twenty/)
+
+**[Launch Turn20 Live on GitHub Pages → `tirthamouli.github.io/turn_twenty`](https://tirthamouli.github.io/turn_twenty/)**
+
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React 19](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
 [![Three.js + R3F](https://img.shields.io/badge/Three.js-R3F-181A1F?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
@@ -91,7 +95,8 @@ Cross-Origin-Embedder-Policy: require-corp
 ```
 
 - `vite.config.ts` already configures both headers for `pnpm dev` (port `5173`) and `vite preview` (port `4173`).
-- If deployed on a host missing these headers (so `globalThis.crossOriginIsolated !== true` or `SharedArrayBuffer` is unavailable), `checkOptimalCapabilities()` gracefully degrades **Optimal** mode with a non-overlapping `StatusBanner` warning while leaving **Fast Kociemba** 100% functional.
+- For static hosts that do not support custom response headers (including the live GitHub Pages deployment at [tirthamouli.github.io/turn_twenty](https://tirthamouli.github.io/turn_twenty/)), Turn20 bundles a self-contained Service Worker (`public/coi-serviceworker.js`) that injects COOP/COEP headers on same-origin HTTPS requests and reloads once to enable `SharedArrayBuffer`.
+- If deployed on a host missing these headers or in a context where cross-origin isolation cannot be enabled (`globalThis.crossOriginIsolated !== true` or `SharedArrayBuffer` unavailable), `checkOptimalCapabilities()` gracefully degrades **Optimal** mode with a non-overlapping `StatusBanner` warning while leaving **Fast Kociemba** 100% functional.
 
 ### Plain-English by Default, Dev Mode on Demand
 

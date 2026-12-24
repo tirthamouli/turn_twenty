@@ -8,6 +8,7 @@ const COOP_COEP_HEADERS = {
 } as const;
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [react(), tailwindcss()],
   server: {
     host: true,
