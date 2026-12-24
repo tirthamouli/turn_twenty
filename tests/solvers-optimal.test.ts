@@ -936,7 +936,10 @@ function createMockWasmFactory(config?: MockWasmConfig): MockWasmTracker {
       init(mode: number, nThreads: number): number {
         const extMemAllocatedBeforeInit = extMemAllocated;
         initCalls.push({ mode, nThreads, extMemAllocatedBeforeInit });
-        if (mode !== 1 || nThreads < 1) {
+        if (mode === -1) {
+          return 0;
+        }
+        if ((mode !== 0 && mode !== 1) || nThreads < 1) {
           return -1;
         }
         if (extMemAllocatedBeforeInit) {
@@ -1334,6 +1337,49 @@ describe('T03: parseCube48OptOutputLine', () => {
     }
     expect(depthSize.depth).toBe(5);
     expect(depthSize.entryCount).toBe(123456);
+  });
+
+  it('parses cube48opt3 hash-table cold-start progress lines before depth= regex', () => {
+    const useHashTable = parseCube48OptOutputLine('use hash table');
+    expect(useHashTable).toEqual({
+      kind: 'table-progress',
+      hashTableInit: true,
+      raw: 'use hash table',
+    });
+
+    const smallInitEnd = parseCube48OptOutputLine('small table init end, depth=6, size=0');
+    expect(smallInitEnd).toEqual({
+      kind: 'table-progress',
+      hashTableInit: true,
+      raw: 'small table init end, depth=6, size=0',
+    });
+
+    const handledStart = parseCube48OptOutputLine('handled 1%, node_cnt=94500839');
+    expect(handledStart).toEqual({
+      kind: 'table-progress',
+      hashTableInit: true,
+      percent: 1,
+      nodesExplored: 94500839,
+      raw: 'handled 1%, node_cnt=94500839',
+    });
+
+    const handledMid = parseCube48OptOutputLine('handled 42%, node_cnt=1145697972');
+    expect(handledMid).toEqual({
+      kind: 'table-progress',
+      hashTableInit: true,
+      percent: 42,
+      nodesExplored: 1145697972,
+      raw: 'handled 42%, node_cnt=1145697972',
+    });
+
+    const handledNearEnd = parseCube48OptOutputLine('handled 94%, node_cnt=2357443568');
+    expect(handledNearEnd).toEqual({
+      kind: 'table-progress',
+      hashTableInit: true,
+      percent: 94,
+      nodesExplored: 2357443568,
+      raw: 'handled 94%, node_cnt=2357443568',
+    });
   });
 
   it('strictly ignores bare echoed scramble lines and miscellaneous noise', () => {
@@ -1817,7 +1863,7 @@ describe('T05: optimal.worker.ts Zero-Cheat FaceletString bridge, URL helpers & 
     expect(persistCalls).toBe(1); // Not re-persisted on clean cache hit
     expect(deleteCalls).toBe(0);
     expect(wasm2.initCalls).toEqual([
-      { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: true },
+      { mode: 0, nThreads: 4, extMemAllocatedBeforeInit: true },
     ]);
     const restoredBytes = wasm2.getObservedRestoredBytes();
     expect(restoredBytes).not.toBeNull();
@@ -1852,7 +1898,7 @@ describe('T05: optimal.worker.ts Zero-Cheat FaceletString bridge, URL helpers & 
     expect(deleteCalls).toBe(1);
     expect(wasm3.getInstanceCount()).toBe(2);
     expect(wasm3.initCalls).toEqual([
-      { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: true },
+      { mode: 0, nThreads: 4, extMemAllocatedBeforeInit: true },
       { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: false },
     ]);
     expect(persistCalls).toBe(2);

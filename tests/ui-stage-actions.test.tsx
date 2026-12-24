@@ -789,6 +789,66 @@ describe('StageActionBar & StageTelemetryPill', () => {
     expect(screen.getByTestId('telemetry-idb-cached').textContent).toBe('IndexedDB Cached');
   });
 
+  it('T09b: StageTelemetryPill shows incremental Building table progress during initializing in Plain and Dev modes', () => {
+    const initProgress: SolveProgress = {
+      phase: 'initializing',
+      currentDepth: 0,
+      nodesExplored: 1_145_697_972,
+      elapsedMs: 14_200,
+      message: 'Building table 42%',
+    };
+
+    const { rerender } = render(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={initProgress}
+        devMode={false}
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+        onSwitchToQuick={undefined}
+      />,
+    );
+
+    const plainPill = screen.getByTestId('stage-telemetry-pill');
+    expect(plainPill.textContent).toContain('Finding shortest solution… 14.2 s');
+    expect(plainPill.textContent).toContain('Building table 42%');
+    expect(plainPill.textContent).not.toMatch(/H48|Phase|Depth|Nodes/i);
+
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          ...initProgress,
+          elapsedMs: 18_700,
+          message: 'Building table 58%',
+        }}
+        devMode={false}
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+        onSwitchToQuick={undefined}
+      />,
+    );
+    expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain(
+      'Finding shortest solution… 18.7 s · Building table 58%',
+    );
+
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={initProgress}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+        onSwitchToQuick={undefined}
+      />,
+    );
+    const devPill = screen.getByTestId('stage-telemetry-pill');
+    expect(devPill.textContent).toContain(
+      'Optimal · WASM · Initializing H48 tables… (Building table 42%)',
+    );
+    expect(devPill.textContent).toContain('14.2 s');
+  });
+
   it('T10: State 4 (Solution Loaded) docks above playback bar, offers Re-Solve targeting alternate mode, and disables Optimal Re-Solve when unsupported', () => {
     const fastLoadedPlain = createStageBarHarness({
       isSolved: false,

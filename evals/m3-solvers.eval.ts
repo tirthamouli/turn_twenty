@@ -910,7 +910,10 @@ async function runZeroCheatBridgeCheck(): Promise<{
     get_table_name: () => 'stub_table',
     get_table_size: () => 32,
     init: (mode, nThreads) => {
-      if (mode !== 1 || nThreads < 1 || extMemAllocated) {
+      if (mode === -1) {
+        return 0;
+      }
+      if ((mode !== 0 && mode !== 1) || nThreads < 1 || extMemAllocated) {
         return -1;
       }
       captured.printFn?.('Avg: 9.605, 117567450 entry, checksum=0x780e1cba ok');
@@ -1117,14 +1120,39 @@ function runOutputParserCheck(): {
   }
   verified += 1;
 
+  // 12. table-progress (use hash table)
+  const progUse = parseCube48OptOutputLine('use hash table');
+  if (progUse.kind !== 'table-progress' || progUse.percent !== undefined) {
+    return fail(`Failed table-progress(use hash table) case: ${JSON.stringify(progUse)}`);
+  }
+  verified += 1;
+
+  // 13. table-progress (small table init end)
+  const progSmall = parseCube48OptOutputLine('small table init end, depth=6, size=0');
+  if (progSmall.kind !== 'table-progress' || progSmall.percent !== undefined) {
+    return fail(`Failed table-progress(small table init end) case: ${JSON.stringify(progSmall)}`);
+  }
+  verified += 1;
+
+  // 14. table-progress (handled percent + node_cnt)
+  const progHandled = parseCube48OptOutputLine('handled 42%, node_cnt=1145697972');
+  if (
+    progHandled.kind !== 'table-progress' ||
+    progHandled.percent !== 42 ||
+    progHandled.nodesExplored !== 1145697972
+  ) {
+    return fail(`Failed table-progress(handled) case: ${JSON.stringify(progHandled)}`);
+  }
+  verified += 1;
+
   return {
     verified: true,
     casesVerified: verified,
     check: {
       id: 'emscripten-output-parser',
-      name: 'Emscripten cube48opt stdout/stderr line parser across all 6 kinds',
+      name: 'Emscripten cube48opt stdout/stderr line parser across all 7 kinds',
       status: 'pass',
-      detail: `${String(verified)} parser cases verified across searching/solution/finished/unsolved/table-status/ignored`,
+      detail: `${String(verified)} parser cases verified across searching/solution/finished/unsolved/table-progress/table-status/ignored`,
     },
   };
 }

@@ -66,8 +66,11 @@ export type {
 export {
   checkOptimalCapabilities,
   CUBE48OPT_INIT_MODE_FULL,
+  CUBE48OPT_INIT_MODE_LOAD,
+  CUBE48OPT_INIT_MODE_STATUS,
   CUBE48OPT_PINNED_TABLES,
   getPinnedTableExpectedChecksum,
+  getPinnedTableSpec,
   OPTIMAL_WASM_TIERS,
   OptimalSolverError,
   parseCube48OptOutputLine,

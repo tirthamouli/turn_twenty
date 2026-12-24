@@ -67,17 +67,25 @@ function getTelemetryHeading(
   devMode: boolean,
   elapsedMs: number,
 ): string {
+  const initMessage =
+    activeSolveMode === 'optimal' && solveProgress?.phase === 'initializing'
+      ? solveProgress.message
+      : undefined;
+
   if (!devMode) {
     if (activeSolveMode === 'optimal') {
-      return `Finding shortest solution… ${(elapsedMs / 1000).toFixed(1)} s`;
+      const base = `Finding shortest solution… ${(elapsedMs / 1000).toFixed(1)} s`;
+      return initMessage !== undefined ? `${base} · ${initMessage}` : base;
     }
     return 'Solving…';
   }
 
   if (activeSolveMode === 'optimal') {
-    return solveProgress?.phase === 'initializing'
-      ? 'Optimal · WASM · Initializing H48 tables…'
-      : 'Optimal · H48 IDA*';
+    if (solveProgress?.phase === 'initializing') {
+      const base = 'Optimal · WASM · Initializing H48 tables…';
+      return initMessage !== undefined ? `${base} (${initMessage})` : base;
+    }
+    return 'Optimal · H48 IDA*';
   }
 
   if (solveProgress?.phase === 'initializing') {

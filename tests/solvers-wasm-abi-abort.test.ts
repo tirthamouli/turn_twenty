@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   FaceletString,
@@ -36,9 +38,12 @@ import type {
 } from '../src/solvers';
 import {
   CUBE48OPT_INIT_MODE_FULL,
+  CUBE48OPT_INIT_MODE_LOAD,
+  CUBE48OPT_INIT_MODE_STATUS,
   CUBE48OPT_PINNED_TABLES,
   createIndexedDbTableCache,
   getPinnedTableExpectedChecksum,
+  getPinnedTableSpec,
   isAbortError,
   KociembaSolverAdapter,
   makeTableCacheKey,
@@ -550,6 +555,8 @@ interface StrictModuleInstanceRecord {
 interface StrictInstanceBehavior {
   readonly initReturnCode?: number;
   readonly statusLine?: string | null;
+  readonly stdoutLines?: readonly string[];
+  readonly skipHeapFill?: boolean;
 }
 
 interface StrictWasmFactoryConfig {
@@ -559,6 +566,9 @@ interface StrictWasmFactoryConfig {
   readonly physicalHeapBytes?: number;
   readonly memPtr?: number;
   readonly healthyStatusLine?: string;
+  readonly warmStatusLine?: string;
+  readonly hashTableColdStart?: boolean;
+  readonly warmRejectZeroAsRc1?: boolean;
   readonly eventLog?: string[];
   /** Per-instance (1-indexed) behavior override for init(). */
   readonly onInstanceInit?: (
@@ -609,6 +619,7 @@ function createStrictAbiWasmFactory(
     const print = moduleOptions?.print;
 
     let extMemAllocated = false;
+    let initialized = false;
     let memPtrCalls = 0;
     let observedRestoredBytes: Uint8Array | null = null;
     const initCalls: StrictInitRecord[] = [];
@@ -654,17 +665,66 @@ function createStrictAbiWasmFactory(
           heap,
         });
         if (override !== undefined) {
+          if (override.stdoutLines !== undefined) {
+            for (const line of override.stdoutLines) {
+              print?.(line);
+            }
+          }
           if (override.statusLine !== undefined && override.statusLine !== null) {
             print?.(override.statusLine);
           }
-          if (!extMemAllocatedBeforeInit && (override.initReturnCode ?? 0) === 0) {
+          const rc = override.initReturnCode ?? 0;
+          if (
+            mode !== CUBE48OPT_INIT_MODE_STATUS &&
+            !extMemAllocatedBeforeInit &&
+            rc === 0 &&
+            override.skipHeapFill !== true
+          ) {
             heap.set(expectedTableBytes, memPtr);
           }
-          return override.initReturnCode ?? 0;
+          if (mode !== CUBE48OPT_INIT_MODE_STATUS && rc === 0) {
+            initialized = true;
+          }
+          return rc;
         }
 
-        // Real cube48opt C++ ABI: mode=1 runs full init_cubeopt() with nThreads >= 1.
-        if (mode !== CUBE48OPT_INIT_MODE_FULL || nThreads < 1) {
+        // Real cube48opt C++ ABI:
+        //   mode = -1: status check (0 = initialized, 1 = not initialized)
+        //   mode =  0: warm load from external _get_mem_ptr() buffer only
+        //   mode >= 1: full load-or-generate with nThreads >= 1
+        if (mode === CUBE48OPT_INIT_MODE_STATUS) {
+          return initialized ? 0 : 1;
+        }
+
+        if (nThreads < 1) {
+          return -1;
+        }
+
+        if (mode === CUBE48OPT_INIT_MODE_LOAD) {
+          if (!extMemAllocatedBeforeInit) {
+            return 1;
+          }
+          const snapshot = new Uint8Array(physicalSliceBytes);
+          snapshot.set(heap.subarray(memPtr, memPtr + physicalSliceBytes));
+          observedRestoredBytes = snapshot;
+
+          if (isAllZero(snapshot)) {
+            if (config?.warmRejectZeroAsRc1 === true) {
+              print?.('Avg: 0.000, 940539600 entry, checksum=0x00000000 mismatch');
+              return 1;
+            }
+            // Real C++ cube48opt1 poisoning: loads all-zero table with Avg: 0.000, checksum=0x00000028 ok!
+            print?.('Avg: 0.000, 0 entry, checksum=0x00000028 ok');
+            initialized = true;
+            return 0;
+          }
+
+          print?.(config?.warmStatusLine ?? healthyStatusLine);
+          initialized = true;
+          return 0;
+        }
+
+        if (mode !== CUBE48OPT_INIT_MODE_FULL) {
           return -1;
         }
 
@@ -673,20 +733,38 @@ function createStrictAbiWasmFactory(
           snapshot.set(heap.subarray(memPtr, memPtr + physicalSliceBytes));
           observedRestoredBytes = snapshot;
 
-          // Real C++ poisoning: if _get_mem_ptr() was called on an empty/zeroed heap
-          // before init(), cube48opt loads an all-zero table with Avg: 0.000, checksum=0x00000028 ok!
           if (isAllZero(snapshot)) {
+            if (config?.warmRejectZeroAsRc1 === true) {
+              // Real cube48opt3 trap: init(1) prints mismatch AND regenerates in place
+              print?.('Avg: 0.000, 940539600 entry, checksum=0x00000000 mismatch');
+              print?.('use hash table');
+              print?.('handled 100%, node_cnt=2552655642');
+              heap.set(expectedTableBytes, memPtr);
+              initialized = true;
+              return 0;
+            }
             print?.('Avg: 0.000, 0 entry, checksum=0x00000028 ok');
+            initialized = true;
             return 0;
           }
 
-          print?.(healthyStatusLine);
+          print?.(config?.warmStatusLine ?? healthyStatusLine);
+          initialized = true;
           return 0;
         }
 
         // Healthy cold start: _get_mem_ptr() was NOT called before init(); generate non-zero table.
         heap.set(expectedTableBytes, memPtr);
-        print?.(healthyStatusLine);
+        if (config?.hashTableColdStart === true) {
+          print?.('use hash table');
+          print?.('small table init end, depth=6, size=0');
+          print?.('handled 1%, node_cnt=94500839');
+          print?.('handled 42%, node_cnt=1145697972');
+          print?.('handled 94%, node_cnt=2357443568');
+        } else {
+          print?.(healthyStatusLine);
+        }
+        initialized = true;
         return 0;
       },
       solve_scramble(
@@ -862,7 +940,9 @@ function createBridgeOptimalWorker(
 // ===========================================================================
 
 describe('T01: protocol ABI constants, pinned tables & Avg parser', () => {
-  it('exports CUBE48OPT_INIT_MODE_FULL === 1 and exact pinned table specs', () => {
+  it('exports init mode constants (-1, 0, 1) and exact pinned table specs', () => {
+    expect(CUBE48OPT_INIT_MODE_STATUS).toBe(-1);
+    expect(CUBE48OPT_INIT_MODE_LOAD).toBe(0);
     expect(CUBE48OPT_INIT_MODE_FULL).toBe(1);
 
     const opt1: PinnedCube48OptTableSpec = CUBE48OPT_PINNED_TABLES.cube48opt1;
@@ -870,22 +950,32 @@ describe('T01: protocol ABI constants, pinned tables & Avg parser', () => {
       tableName: 'h48prun01.dat',
       byteLength: 30_401_280,
       expectedChecksum: '0x780e1cba',
+      emitsColdStartChecksum: true,
     });
 
     const opt3: PinnedCube48OptTableSpec = CUBE48OPT_PINNED_TABLES.cube48opt3;
     expect(opt3).toEqual({
       tableName: 'h48prun31h3.dat',
       byteLength: 243_210_240,
-      expectedChecksum: '0x8185d1b4',
+      expectedChecksum: '0x8185c3b4',
+      emitsColdStartChecksum: false,
     });
   });
 
-  it('resolves getPinnedTableExpectedChecksum only for exact (tableName, byteLength) matches', () => {
+  it('resolves getPinnedTableSpec and getPinnedTableExpectedChecksum only for exact matches', () => {
+    expect(getPinnedTableSpec('h48prun01.dat', 30_401_280)).toEqual(
+      CUBE48OPT_PINNED_TABLES.cube48opt1,
+    );
+    expect(getPinnedTableSpec('h48prun31h3.dat', 243_210_240)).toEqual(
+      CUBE48OPT_PINNED_TABLES.cube48opt3,
+    );
+    expect(getPinnedTableSpec('h48prun01.dat', 64)).toBeUndefined();
+
     expect(getPinnedTableExpectedChecksum('h48prun01.dat', 30_401_280)).toBe(
       '0x780e1cba',
     );
     expect(getPinnedTableExpectedChecksum('h48prun31h3.dat', 243_210_240)).toBe(
-      '0x8185d1b4',
+      '0x8185c3b4',
     );
 
     // Synthetic sizes, mismatched pairs, and unknown names MUST return undefined
@@ -920,13 +1010,13 @@ describe('T01: protocol ABI constants, pinned tables & Avg parser', () => {
     expect(poisoned.checksumOk).toBe(true);
 
     const mismatch = parseCube48OptOutputLine(
-      'Avg: 11.422, 940539600 entry, checksum=0xdeadbeef mismatch',
+      'Avg: 10.422, 940539600 entry, checksum=0xdeadbeef mismatch',
     );
     expect(mismatch.kind).toBe('table-status');
     if (mismatch.kind !== 'table-status') {
       throw new Error('Expected table-status line');
     }
-    expect(mismatch.avg).toBeCloseTo(11.422, 3);
+    expect(mismatch.avg).toBeCloseTo(10.422, 3);
     expect(mismatch.checksum).toBe('0xdeadbeef');
     expect(mismatch.checksumOk).toBe(false);
 
@@ -1247,7 +1337,7 @@ describe('T04: warm start restores cached table, skips persistFrom, and reuses m
       'cache.has',
       '_get_mem_ptr',
       'cache.restoreInto',
-      'init(1,4)',
+      'init(0,4)',
     ]);
     expect(persistCalls).toBe(0);
     expect(deleteCalls).toBe(0);
@@ -1258,7 +1348,7 @@ describe('T04: warm start restores cached table, skips persistFrom, and reuses m
       throw new Error('Expected module instance');
     }
     expect(modInstance.initCalls).toEqual([
-      { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: true },
+      { mode: 0, nThreads: 4, extMemAllocatedBeforeInit: true },
     ]);
     const restoredSnapshot = modInstance.getObservedRestoredBytes();
     expect(restoredSnapshot).not.toBeNull();
@@ -1326,9 +1416,9 @@ describe('T05: pinned checksum enforcement for cube48opt1 and cube48opt3', () =>
       tier: 'cube48opt3',
       tableName: 'h48prun31h3.dat',
       tableSize: 243_210_240,
-      expectedChecksum: '0x8185d1b4',
+      expectedChecksum: '0x8185c3b4',
       entryCount: 940_539_600,
-      avg: '11.422',
+      avg: '10.422',
     },
   ];
 
@@ -1405,7 +1495,7 @@ describe('T05: pinned checksum enforcement for cube48opt1 and cube48opt3', () =>
 
       expect(wasm.instances.length).toBe(1);
       expect(wasm.instances[0]?.initCalls).toEqual([
-        { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: true },
+        { mode: 0, nThreads: 4, extMemAllocatedBeforeInit: true },
       ]);
       expect(deleteCalls.length).toBe(0);
       expect(persistCalls.length).toBe(0);
@@ -1462,7 +1552,7 @@ describe('T05: pinned checksum enforcement for cube48opt1 and cube48opt3', () =>
       ]);
       expect(wasm.instances.length).toBe(2);
       expect(wasm.instances[0]?.initCalls).toEqual([
-        { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: true },
+        { mode: 0, nThreads: 4, extMemAllocatedBeforeInit: true },
       ]);
       expect(wasm.instances[1]?.initCalls).toEqual([
         { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: false },
@@ -1663,7 +1753,7 @@ describe('T06: corrupt-cache recovery via fresh module & unhealthy cold-start re
         expect(mod1.initCalls.length).toBe(0);
       } else {
         expect(mod1.initCalls).toEqual([
-          { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: true },
+          { mode: 0, nThreads: 4, extMemAllocatedBeforeInit: true },
         ]);
       }
 
@@ -2441,5 +2531,426 @@ describe('T09: KociembaSolverAdapter abort-during-init edge cases & orchestrator
     expect(isSolved(applyMoves(fromFacelets(f2), res2.moves))).toBe(true);
 
     orchestrator.dispose();
+  });
+});
+
+// ===========================================================================
+// T10: cube48opt3 hash-table cold start, fail-closed guards, init(0) fast
+//      reject, and offline WASM binary SLEB128 checksum verification
+// ===========================================================================
+
+function encodeSleb128I32(value: number): Uint8Array {
+  const bytes: number[] = [];
+  let current = value | 0;
+  let more = true;
+  while (more) {
+    let byte = current & 0x7f;
+    current >>= 7;
+    const signBitSet = (byte & 0x40) !== 0;
+    if ((current === 0 && !signBitSet) || (current === -1 && signBitSet)) {
+      more = false;
+    } else {
+      byte |= 0x80;
+    }
+    bytes.push(byte);
+  }
+  return Uint8Array.from(bytes);
+}
+
+function findByteSubsequence(haystack: Uint8Array, needle: Uint8Array): number {
+  if (needle.byteLength === 0 || needle.byteLength > haystack.byteLength) {
+    return -1;
+  }
+  const limit = haystack.byteLength - needle.byteLength;
+  for (let i = 0; i <= limit; i += 1) {
+    let matched = true;
+    for (let j = 0; j < needle.byteLength; j += 1) {
+      if (haystack[i + j] !== needle[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+describe('T10: cube48opt3 hash-table cold start, fail-closed guards & SLEB128 pin', () => {
+  it('succeeds on cube48opt3 hash-table cold start (explicit init) with progress streaming, init(-1,1), persistFrom, and solved verification', async () => {
+    const harness = createFakeIdbHarness();
+    const cache = createIndexedDbTableCache({
+      indexedDB: harness.indexedDB,
+      chunkBytes: 32,
+    });
+    const eventLog: string[] = [];
+    const wasm = createStrictAbiWasmFactory({
+      tableName: 'h48prun31h3.dat',
+      tableSize: 96,
+      hashTableColdStart: true,
+      eventLog,
+    });
+
+    let tick = 100;
+    const posted: OptimalWorkerResponse[] = [];
+    const handler = createOptimalWorkerHandler(
+      (msg) => {
+        posted.push(msg);
+      },
+      {
+        loadModuleFactory: () => Promise.resolve(wasm.factory),
+        tableCache: cache,
+        hardwareConcurrency: 4,
+        now: () => {
+          tick += 250;
+          return tick;
+        },
+      },
+    );
+
+    await handler({
+      type: 'init',
+      requestId: 1,
+      tier: 'cube48opt3',
+      threads: 4,
+    });
+
+    expect(eventLog).toEqual([
+      'get_table_name',
+      'get_table_size',
+      'init(1,4)',
+      'init(-1,1)',
+      '_get_mem_ptr',
+    ]);
+
+    const mod = wasm.instances[0];
+    expect(mod?.initCalls).toEqual([
+      { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: false },
+      { mode: -1, nThreads: 1, extMemAllocatedBeforeInit: false },
+    ]);
+
+    const initProgress = posted.filter(
+      (m): m is Extract<OptimalWorkerResponse, { readonly type: 'progress' }> =>
+        m.type === 'progress' &&
+        m.progress.phase === 'initializing' &&
+        m.progress.message !== undefined,
+    );
+    expect(initProgress.map((m) => m.progress.message)).toEqual([
+      'Building table 1%',
+      'Building table 42%',
+      'Building table 94%',
+    ]);
+    expect(initProgress.map((m) => m.progress.nodesExplored)).toEqual([
+      94500839,
+      1145697972,
+      2357443568,
+    ]);
+    for (const p of initProgress) {
+      expect(p.progress.elapsedMs).toBeGreaterThan(0);
+    }
+
+    const ready = posted.find((m) => m.type === 'ready');
+    expect(ready?.type).toBe('ready');
+    if (ready?.type === 'ready') {
+      expect(ready.cachedInIndexedDb).toBe(true);
+      expect(ready.tier).toBe('cube48opt3');
+    }
+
+    const restored = new Uint8Array(96);
+    expect(await cache.restoreInto('h48prun31h3.dat', 96, restored)).toBe(true);
+    assertBytesEqual(restored, wasm.expectedTableBytes);
+
+    const scrambleFacelets = makeScrambleFacelets("U R U' R'");
+    await handler({
+      type: 'solve',
+      requestId: 2,
+      tier: 'cube48opt3',
+      facelets: scrambleFacelets,
+      threads: 4,
+    });
+    const result = posted.find((m) => m.type === 'result');
+    expect(result?.type).toBe('result');
+    if (result?.type === 'result') {
+      expect(
+        isSolved(applyMoves(fromFacelets(scrambleFacelets), result.result.moves)),
+      ).toBe(true);
+    }
+  });
+
+  it('streams Building table X% with ticking elapsedMs on lazy solve-triggered cube48opt3 cold start', async () => {
+    let persistCalls = 0;
+    const coldCache: TableCache = {
+      has: () => Promise.resolve(false),
+      restoreInto: () => Promise.resolve(false),
+      persistFrom: () => {
+        persistCalls += 1;
+        return Promise.resolve(true);
+      },
+      delete: () => Promise.resolve(),
+    };
+    const wasm = createStrictAbiWasmFactory({
+      tableName: 'h48prun31h3.dat',
+      tableSize: 96,
+      hashTableColdStart: true,
+    });
+
+    let clockMs = 1000;
+    const posted: OptimalWorkerResponse[] = [];
+    const handler = createOptimalWorkerHandler(
+      (msg) => {
+        posted.push(msg);
+      },
+      {
+        loadModuleFactory: () => Promise.resolve(wasm.factory),
+        tableCache: coldCache,
+        hardwareConcurrency: 4,
+        now: () => {
+          clockMs += 500;
+          return clockMs;
+        },
+      },
+    );
+
+    const scrambleFacelets = makeScrambleFacelets("F R U' R' F'");
+    await handler({
+      type: 'solve',
+      requestId: 7,
+      tier: 'cube48opt3',
+      facelets: scrambleFacelets,
+      threads: 4,
+    });
+
+    expect(persistCalls).toBe(1);
+    const initProgress = posted.filter(
+      (m): m is Extract<OptimalWorkerResponse, { readonly type: 'progress' }> =>
+        m.type === 'progress' &&
+        m.progress.phase === 'initializing' &&
+        m.progress.message !== undefined,
+    );
+    expect(initProgress.length).toBe(3);
+    expect(initProgress[0]?.progress.elapsedMs).toBeGreaterThan(0);
+    expect(initProgress[2]?.progress.elapsedMs).toBeGreaterThan(
+      initProgress[0]?.progress.elapsedMs ?? 0,
+    );
+    expect(initProgress[2]?.progress.message).toBe('Building table 94%');
+
+    const result = posted.find((m) => m.type === 'result');
+    expect(result?.type).toBe('result');
+    if (result?.type === 'result') {
+      expect(
+        isSolved(applyMoves(fromFacelets(scrambleFacelets), result.result.moves)),
+      ).toBe(true);
+    }
+  });
+
+  it('fails closed with WORKER_ERROR and 0 persistFrom calls for every invalid cube48opt3 cold-start state', async () => {
+    const failCases: readonly {
+      readonly label: string;
+      readonly tableSize?: number;
+      readonly physicalHeapBytes?: number;
+      readonly onInstanceInit: StrictWasmFactoryConfig['onInstanceInit'];
+    }[] = [
+      {
+        label: 'no stdout output at all',
+        onInstanceInit: (_id, { mode }) =>
+          mode === CUBE48OPT_INIT_MODE_STATUS
+            ? { initReturnCode: 0 }
+            : { initReturnCode: 0 },
+      },
+      {
+        label: 'use hash table alone without handled X%',
+        onInstanceInit: (_id, { mode }) =>
+          mode === CUBE48OPT_INIT_MODE_STATUS
+            ? { initReturnCode: 0 }
+            : {
+                initReturnCode: 0,
+                stdoutLines: ['use hash table', 'small table init end, depth=6, size=0'],
+              },
+      },
+      {
+        label: 'init(-1, 1) returns 1',
+        onInstanceInit: (_id, { mode }) =>
+          mode === CUBE48OPT_INIT_MODE_STATUS
+            ? { initReturnCode: 1 }
+            : {
+                initReturnCode: 0,
+                stdoutLines: [
+                  'use hash table',
+                  'handled 50%, node_cnt=123456',
+                ],
+              },
+      },
+      {
+        label: 'all-zero HEAPU8 buffer',
+        onInstanceInit: (_id, { mode }) =>
+          mode === CUBE48OPT_INIT_MODE_STATUS
+            ? { initReturnCode: 0 }
+            : {
+                initReturnCode: 0,
+                skipHeapFill: true,
+                stdoutLines: [
+                  'use hash table',
+                  'handled 94%, node_cnt=2357443568',
+                ],
+              },
+      },
+      {
+        label: 'out-of-bounds HEAPU8 table slice',
+        tableSize: 512,
+        physicalHeapBytes: 64,
+        onInstanceInit: (_id, { mode }) =>
+          mode === CUBE48OPT_INIT_MODE_STATUS
+            ? { initReturnCode: 0 }
+            : {
+                initReturnCode: 0,
+                stdoutLines: [
+                  'use hash table',
+                  'handled 94%, node_cnt=2357443568',
+                ],
+              },
+      },
+      {
+        label: 'non-zero initCode',
+        onInstanceInit: () => ({
+          initReturnCode: 1,
+          stdoutLines: ['use hash table', 'handled 94%, node_cnt=2357443568'],
+        }),
+      },
+      {
+        label: 'checksum mismatch emitted on cold start',
+        onInstanceInit: () => ({
+          initReturnCode: 0,
+          statusLine: 'Avg: 10.422, 940539600 entry, checksum=0x00000000 mismatch',
+        }),
+      },
+    ];
+
+    for (const tc of failCases) {
+      let persistCalls = 0;
+      const coldCache: TableCache = {
+        has: () => Promise.resolve(false),
+        restoreInto: () => Promise.resolve(false),
+        persistFrom: () => {
+          persistCalls += 1;
+          return Promise.resolve(true);
+        },
+        delete: () => Promise.resolve(),
+      };
+      const wasm = createStrictAbiWasmFactory({
+        tableName: 'h48prun31h3.dat',
+        tableSize: tc.tableSize ?? 96,
+        ...(tc.physicalHeapBytes !== undefined
+          ? { physicalHeapBytes: tc.physicalHeapBytes }
+          : {}),
+        onInstanceInit: tc.onInstanceInit,
+      });
+
+      const posted: OptimalWorkerResponse[] = [];
+      const handler = createOptimalWorkerHandler(
+        (msg) => {
+          posted.push(msg);
+        },
+        {
+          loadModuleFactory: () => Promise.resolve(wasm.factory),
+          tableCache: coldCache,
+          hardwareConcurrency: 4,
+        },
+      );
+
+      await handler({
+        type: 'init',
+        requestId: 1,
+        tier: 'cube48opt3',
+        threads: 4,
+      });
+
+      expect(persistCalls, `Case "${tc.label}" must not persist`).toBe(0);
+      expect(
+        posted.some((m) => m.type === 'ready'),
+        `Case "${tc.label}" must not emit ready`,
+      ).toBe(false);
+      const errMsg = posted.find((m) => m.type === 'error');
+      expect(errMsg?.type, `Case "${tc.label}" must emit error`).toBe('error');
+      if (errMsg?.type === 'error') {
+        expect(errMsg.code).toBe('WORKER_ERROR');
+      }
+    }
+  });
+
+  it('rejects corrupt cube48opt3 cache fast via init(0, threads) rc=1 and recovers with a single fresh init(1, threads)', async () => {
+    const tableName = 'h48prun31h3.dat';
+    const tableSize = 96;
+    const deleteCalls: { readonly tableName: string; readonly byteLength: number }[] = [];
+    let persistCalls = 0;
+
+    const mockCache: TableCache = {
+      has: () => Promise.resolve(true),
+      restoreInto: (_name, _expectedLen, target, byteOffset = 0) => {
+        target.fill(0, byteOffset, byteOffset + tableSize);
+        return Promise.resolve(true);
+      },
+      persistFrom: () => {
+        persistCalls += 1;
+        return Promise.resolve(true);
+      },
+      delete: (name, byteLength) => {
+        deleteCalls.push({ tableName: name, byteLength });
+        return Promise.resolve();
+      },
+    };
+
+    const wasm = createStrictAbiWasmFactory({
+      tableName,
+      tableSize,
+      hashTableColdStart: true,
+      warmRejectZeroAsRc1: true,
+      warmStatusLine: 'Avg: 10.422, 940539600 entry, checksum=0x8185c3b4 ok',
+    });
+
+    const posted: OptimalWorkerResponse[] = [];
+    const handler = createOptimalWorkerHandler(
+      (msg) => {
+        posted.push(msg);
+      },
+      {
+        loadModuleFactory: () => Promise.resolve(wasm.factory),
+        tableCache: mockCache,
+        hardwareConcurrency: 4,
+      },
+    );
+
+    await handler({
+      type: 'init',
+      requestId: 1,
+      tier: 'cube48opt3',
+      threads: 4,
+    });
+
+    expect(deleteCalls).toEqual([{ tableName, byteLength: tableSize }]);
+    expect(wasm.instances.length).toBe(2);
+    expect(wasm.instances[0]?.initCalls).toEqual([
+      { mode: 0, nThreads: 4, extMemAllocatedBeforeInit: true },
+    ]);
+    expect(wasm.instances[1]?.initCalls).toEqual([
+      { mode: 1, nThreads: 4, extMemAllocatedBeforeInit: false },
+      { mode: -1, nThreads: 1, extMemAllocatedBeforeInit: false },
+    ]);
+    expect(persistCalls).toBe(1);
+    expect(posted.some((m) => m.type === 'ready')).toBe(true);
+  });
+
+  it('matches the SLEB128 checksum embedded in vendored public/wasm/cubeopt/cube48opt3.wasm', () => {
+    const wasmPath = resolve(
+      process.cwd(),
+      'public/wasm/cubeopt/cube48opt3.wasm',
+    );
+    const wasmBytes = new Uint8Array(readFileSync(wasmPath));
+    const expectedHex = CUBE48OPT_PINNED_TABLES.cube48opt3.expectedChecksum;
+    const expectedUint32 = Number.parseInt(expectedHex, 16);
+    const expectedSleb = encodeSleb128I32(expectedUint32);
+
+    expect([...expectedSleb]).toEqual([0xb4, 0x87, 0x97, 0x8c, 0x78]);
+    expect(findByteSubsequence(wasmBytes, expectedSleb)).toBeGreaterThanOrEqual(0);
   });
 });

@@ -14,9 +14,16 @@ import type {
   OptimalWorkerResponse,
   WasmTier,
 } from '../types';
-import type { Cube48OptModule, Cube48OptModuleFactory } from './protocol';
+import type {
+  Cube48OptModule,
+  Cube48OptModuleFactory,
+  PinnedCube48OptTableSpec,
+} from './protocol';
 import {
   CUBE48OPT_INIT_MODE_FULL,
+  CUBE48OPT_INIT_MODE_LOAD,
+  CUBE48OPT_INIT_MODE_STATUS,
+  CUBE48OPT_PINNED_TABLES,
   getPinnedTableExpectedChecksum,
   OPTIMAL_MIN_THREADS,
   OptimalSolverError,
@@ -27,6 +34,53 @@ import type { TableCache } from './tableCache';
 import { createIndexedDbTableCache } from './tableCache';
 
 const DEFAULT_VERBOSITY = 2;
+const TABLE_SANITY_MAX_SAMPLES = 1024;
+
+function hasNonZeroTableBytes(
+  heap: Uint8Array,
+  byteOffset: number,
+  byteLength: number,
+): boolean {
+  if (
+    !Number.isSafeInteger(byteOffset) ||
+    !Number.isSafeInteger(byteLength) ||
+    byteOffset < 0 ||
+    byteLength < 0 ||
+    byteOffset + byteLength > heap.byteLength
+  ) {
+    return false;
+  }
+  if (byteLength === 0) {
+    return true;
+  }
+  if (byteLength <= TABLE_SANITY_MAX_SAMPLES) {
+    for (let i = 0; i < byteLength; i += 1) {
+      const byte = heap[byteOffset + i];
+      if (byte !== undefined && byte !== 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  const firstByte = heap[byteOffset];
+  const lastByte = heap[byteOffset + byteLength - 1];
+  if (
+    (firstByte !== undefined && firstByte !== 0) ||
+    (lastByte !== undefined && lastByte !== 0)
+  ) {
+    return true;
+  }
+  const span = byteLength - 1;
+  for (let sample = 1; sample < TABLE_SANITY_MAX_SAMPLES - 1; sample += 1) {
+    const idx =
+      byteOffset + Math.floor((sample * span) / (TABLE_SANITY_MAX_SAMPLES - 1));
+    const byte = heap[idx];
+    if (byte !== undefined && byte !== 0) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface OptimalWorkerScope {
   addEventListener(
@@ -160,6 +214,10 @@ export function createOptimalWorkerHandler(
     readonly healthy: boolean;
     readonly initCode: number;
     readonly checksumMismatch: boolean;
+    readonly usesUnchecksummedHashTableColdStart: boolean;
+    readonly hashTableInit: boolean;
+    readonly progressObserved: boolean;
+    readonly statusCheckCode?: number;
     readonly checksum?: string;
     readonly avg?: number;
   }
@@ -181,19 +239,44 @@ export function createOptimalWorkerHandler(
 
   function runAndVerifyModuleInit(
     mod: Cube48OptModule,
+    initMode: number,
     threads: number,
+    tierSpec: PinnedCube48OptTableSpec,
     expectedChecksum: string | undefined,
+    onTableProgress?: (percent: number, nodesExplored: number) => void,
   ): InitHealthResult {
     const status: {
       checksumMismatch: boolean;
+      hashTableInit: boolean;
+      progressObserved: boolean;
+      lastEmittedPercent: number | undefined;
+      nodesExplored: number;
       checksum?: string;
       avg?: number;
     } = {
       checksumMismatch: false,
+      hashTableInit: false,
+      progressObserved: false,
+      lastEmittedPercent: undefined,
+      nodesExplored: 0,
     };
 
     currentPrintHandler = (line: string) => {
       const parsed = parseCube48OptOutputLine(line);
+      if (parsed.kind === 'table-progress') {
+        status.hashTableInit = true;
+        if (parsed.nodesExplored !== undefined) {
+          status.nodesExplored = parsed.nodesExplored;
+        }
+        if (parsed.percent !== undefined) {
+          status.progressObserved = true;
+          if (parsed.percent !== status.lastEmittedPercent) {
+            status.lastEmittedPercent = parsed.percent;
+            onTableProgress?.(parsed.percent, status.nodesExplored);
+          }
+        }
+        return;
+      }
       if (parsed.kind !== 'table-status') {
         return;
       }
@@ -210,29 +293,60 @@ export function createOptimalWorkerHandler(
 
     let initCode: number;
     try {
-      initCode = mod.init(CUBE48OPT_INIT_MODE_FULL, threads);
+      initCode = mod.init(initMode, threads);
     } finally {
       currentPrintHandler = null;
     }
 
-    const avgValid =
-      status.avg !== undefined &&
-      Number.isFinite(status.avg) &&
-      status.avg > 0;
-    const pinnedChecksumValid =
-      expectedChecksum === undefined ||
-      (status.checksum !== undefined &&
-        status.checksum.toLowerCase() === expectedChecksum.toLowerCase());
-    const healthy =
-      initCode === 0 &&
-      !status.checksumMismatch &&
-      avgValid &&
-      pinnedChecksumValid;
+    const isWarmLoad = initMode === CUBE48OPT_INIT_MODE_LOAD;
+    const hasTableStatus =
+      status.avg !== undefined || status.checksum !== undefined;
+    const requiresChecksumOutput =
+      isWarmLoad || tierSpec.emitsColdStartChecksum;
+    const usesUnchecksummedHashTableColdStart =
+      !requiresChecksumOutput && !hasTableStatus;
+
+    let statusCheckCode: number | undefined;
+    let healthy: boolean;
+    if (usesUnchecksummedHashTableColdStart) {
+      if (
+        initCode === 0 &&
+        !status.checksumMismatch &&
+        status.hashTableInit &&
+        status.progressObserved
+      ) {
+        statusCheckCode = mod.init(CUBE48OPT_INIT_MODE_STATUS, 1);
+      }
+      healthy =
+        initCode === 0 &&
+        !status.checksumMismatch &&
+        status.hashTableInit &&
+        status.progressObserved &&
+        statusCheckCode === 0;
+    } else {
+      const avgValid =
+        status.avg !== undefined &&
+        Number.isFinite(status.avg) &&
+        status.avg > 0;
+      const pinnedChecksumValid =
+        expectedChecksum === undefined ||
+        (status.checksum !== undefined &&
+          status.checksum.toLowerCase() === expectedChecksum.toLowerCase());
+      healthy =
+        initCode === 0 &&
+        !status.checksumMismatch &&
+        avgValid &&
+        pinnedChecksumValid;
+    }
 
     return {
       healthy,
       initCode,
       checksumMismatch: status.checksumMismatch,
+      usesUnchecksummedHashTableColdStart,
+      hashTableInit: status.hashTableInit,
+      progressObserved: status.progressObserved,
+      ...(statusCheckCode !== undefined ? { statusCheckCode } : {}),
       ...(status.checksum !== undefined ? { checksum: status.checksum } : {}),
       ...(status.avg !== undefined ? { avg: status.avg } : {}),
     };
@@ -249,21 +363,35 @@ export function createOptimalWorkerHandler(
     if (result.checksumMismatch) {
       issues.push('checksum mismatch');
     }
-    if (
-      result.avg === undefined ||
-      !Number.isFinite(result.avg) ||
-      result.avg <= 0
-    ) {
-      issues.push(`invalid Avg=${String(result.avg)}`);
-    }
-    if (
-      expectedChecksum !== undefined &&
-      (result.checksum === undefined ||
-        result.checksum.toLowerCase() !== expectedChecksum.toLowerCase())
-    ) {
-      issues.push(
-        `checksum=${String(result.checksum)} (expected ${expectedChecksum})`,
-      );
+    if (result.usesUnchecksummedHashTableColdStart) {
+      if (!result.hashTableInit) {
+        issues.push('missing hash-table init output');
+      } else if (!result.progressObserved) {
+        issues.push('missing hash-table progress output');
+      }
+      if (
+        result.statusCheckCode !== undefined &&
+        result.statusCheckCode !== 0
+      ) {
+        issues.push(`statusCheck=${String(result.statusCheckCode)}`);
+      }
+    } else {
+      if (
+        result.avg === undefined ||
+        !Number.isFinite(result.avg) ||
+        result.avg <= 0
+      ) {
+        issues.push(`invalid Avg=${String(result.avg)}`);
+      }
+      if (
+        expectedChecksum !== undefined &&
+        (result.checksum === undefined ||
+          result.checksum.toLowerCase() !== expectedChecksum.toLowerCase())
+      ) {
+        issues.push(
+          `checksum=${String(result.checksum)} (expected ${expectedChecksum})`,
+        );
+      }
     }
     return issues.join(', ') || 'unhealthy table state';
   }
@@ -290,6 +418,22 @@ export function createOptimalWorkerHandler(
       };
     }
 
+    const initStart = now();
+    const emitTableProgress = (percent: number, nodesExplored: number): void => {
+      postMessage({
+        type: 'progress',
+        requestId,
+        progress: {
+          phase: 'initializing',
+          currentDepth: 0,
+          nodesExplored,
+          elapsedMs: Math.max(0, now() - initStart),
+          message: `Building table ${String(percent)}%`,
+        },
+        cachedInIndexedDb: false,
+      });
+    };
+
     postMessage({
       type: 'progress',
       requestId,
@@ -314,6 +458,7 @@ export function createOptimalWorkerHandler(
         `cubeopt WASM reported invalid table size ${String(tableSize)} for tier "${tier}"`,
       );
     }
+    const tierSpec = CUBE48OPT_PINNED_TABLES[tier];
     const expectedChecksum = getPinnedTableExpectedChecksum(tableName, tableSize);
 
     // Probe cache presence BEFORE calling mod._get_mem_ptr() so cold starts never
@@ -324,7 +469,14 @@ export function createOptimalWorkerHandler(
     let cachedInIndexedDb: boolean;
 
     if (!hasCached) {
-      const coldInit = runAndVerifyModuleInit(mod, threads, expectedChecksum);
+      const coldInit = runAndVerifyModuleInit(
+        mod,
+        CUBE48OPT_INIT_MODE_FULL,
+        threads,
+        tierSpec,
+        expectedChecksum,
+        emitTableProgress,
+      );
       if (!coldInit.healthy) {
         throw new OptimalSolverError(
           'WORKER_ERROR',
@@ -334,6 +486,15 @@ export function createOptimalWorkerHandler(
 
       const persistPtr = mod._get_mem_ptr();
       // Always re-read mod.HEAPU8 after _get_mem_ptr() because linear memory can grow.
+      if (
+        coldInit.usesUnchecksummedHashTableColdStart &&
+        !hasNonZeroTableBytes(mod.HEAPU8, persistPtr, tableSize)
+      ) {
+        throw new OptimalSolverError(
+          'WORKER_ERROR',
+          `cubeopt WASM cold-start init failed for tier "${tier}": empty or out-of-bounds table buffer`,
+        );
+      }
       cachedInIndexedDb = await tableCache.persistFrom(
         tableName,
         mod.HEAPU8,
@@ -353,7 +514,13 @@ export function createOptimalWorkerHandler(
 
       let warmHealthy = false;
       if (restored) {
-        const warmInit = runAndVerifyModuleInit(mod, threads, expectedChecksum);
+        const warmInit = runAndVerifyModuleInit(
+          mod,
+          CUBE48OPT_INIT_MODE_LOAD,
+          threads,
+          tierSpec,
+          expectedChecksum,
+        );
         warmHealthy = warmInit.healthy;
       }
 
@@ -365,8 +532,11 @@ export function createOptimalWorkerHandler(
         const freshMod = await instantiateModule(factory, origin);
         const freshInit = runAndVerifyModuleInit(
           freshMod,
+          CUBE48OPT_INIT_MODE_FULL,
           threads,
+          tierSpec,
           expectedChecksum,
+          emitTableProgress,
         );
         if (!freshInit.healthy) {
           throw new OptimalSolverError(
@@ -377,6 +547,15 @@ export function createOptimalWorkerHandler(
 
         const persistPtr = freshMod._get_mem_ptr();
         // Always re-read freshMod.HEAPU8 after _get_mem_ptr() because linear memory can grow.
+        if (
+          freshInit.usesUnchecksummedHashTableColdStart &&
+          !hasNonZeroTableBytes(freshMod.HEAPU8, persistPtr, tableSize)
+        ) {
+          throw new OptimalSolverError(
+            'WORKER_ERROR',
+            `cubeopt WASM recovery init failed for tier "${tier}": empty or out-of-bounds table buffer`,
+          );
+        }
         cachedInIndexedDb = await tableCache.persistFrom(
           tableName,
           freshMod.HEAPU8,

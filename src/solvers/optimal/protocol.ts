@@ -11,12 +11,15 @@ export const OPTIMAL_WASM_TIERS: readonly WasmTier[] = ['cube48opt1', 'cube48opt
 export const OPTIMAL_DEFAULT_DESKTOP_MEMORY_GB = 8;
 export const OPTIMAL_MIN_THREADS = 1;
 export const OPTIMAL_MAX_THREADS = 8;
+export const CUBE48OPT_INIT_MODE_STATUS = -1;
+export const CUBE48OPT_INIT_MODE_LOAD = 0;
 export const CUBE48OPT_INIT_MODE_FULL = 1;
 
 export interface PinnedCube48OptTableSpec {
   readonly tableName: string;
   readonly byteLength: number;
   readonly expectedChecksum: string;
+  readonly emitsColdStartChecksum: boolean;
 }
 
 export const CUBE48OPT_PINNED_TABLES: Readonly<
@@ -26,25 +29,34 @@ export const CUBE48OPT_PINNED_TABLES: Readonly<
     tableName: 'h48prun01.dat',
     byteLength: 30_401_280,
     expectedChecksum: '0x780e1cba',
+    emitsColdStartChecksum: true,
   },
   cube48opt3: {
     tableName: 'h48prun31h3.dat',
     byteLength: 243_210_240,
-    expectedChecksum: '0x8185d1b4',
+    expectedChecksum: '0x8185c3b4',
+    emitsColdStartChecksum: false,
   },
 };
+
+export function getPinnedTableSpec(
+  tableName: string,
+  byteLength: number,
+): PinnedCube48OptTableSpec | undefined {
+  for (const tier of OPTIMAL_WASM_TIERS) {
+    const spec = CUBE48OPT_PINNED_TABLES[tier];
+    if (tableName === spec.tableName && byteLength === spec.byteLength) {
+      return spec;
+    }
+  }
+  return undefined;
+}
 
 export function getPinnedTableExpectedChecksum(
   tableName: string,
   byteLength: number,
 ): string | undefined {
-  for (const tier of OPTIMAL_WASM_TIERS) {
-    const spec = CUBE48OPT_PINNED_TABLES[tier];
-    if (tableName === spec.tableName && byteLength === spec.byteLength) {
-      return spec.expectedChecksum;
-    }
-  }
-  return undefined;
+  return getPinnedTableSpec(tableName, byteLength)?.expectedChecksum;
 }
 
 const DEFAULT_HARDWARE_CONCURRENCY = 4;
@@ -58,6 +70,9 @@ const ELAPSED_RE = /tt\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s)\b/i;
 const AVG_RE = /\bAvg:\s*([0-9]+(?:\.[0-9]+)?)/i;
 const CHECKSUM_RE = /checksum=(0x[0-9a-f]+)\s+(ok|mismatch)/i;
 const DEPTH_SIZE_RE = /depth=(\d+),\s*size=(\d+)/i;
+const USE_HASH_TABLE_RE = /^use\s+hash\s+table$/i;
+const SMALL_TABLE_INIT_END_RE = /^small\s+table\s+init\s+end\b/i;
+const HANDLED_PROGRESS_RE = /^handled\s+(\d+)%(?:,\s*node_cnt=(\d+))?$/i;
 const MOBILE_UA_RE = /Android|iPhone|iPad|iPod|Mobile/i;
 
 export interface Cube48OptModule {
@@ -125,6 +140,13 @@ export type ParsedCube48OptLine =
   | {
       readonly kind: 'unsolved';
       readonly depth: number;
+      readonly raw: string;
+    }
+  | {
+      readonly kind: 'table-progress';
+      readonly hashTableInit: true;
+      readonly percent?: number;
+      readonly nodesExplored?: number;
       readonly raw: string;
     }
   | {
@@ -438,6 +460,37 @@ export function parseCube48OptOutputLine(line: string): ParsedCube48OptLine {
       return {
         kind: 'unsolved',
         depth: Number.parseInt(depthStr, 10),
+        raw: line,
+      };
+    }
+  }
+
+  if (
+    USE_HASH_TABLE_RE.test(trimmed) ||
+    SMALL_TABLE_INIT_END_RE.test(trimmed)
+  ) {
+    return {
+      kind: 'table-progress',
+      hashTableInit: true,
+      raw: line,
+    };
+  }
+
+  const handledMatch = HANDLED_PROGRESS_RE.exec(trimmed);
+  if (handledMatch !== null) {
+    const percentStr = handledMatch[1];
+    if (percentStr !== undefined) {
+      const percent = Number.parseInt(percentStr, 10);
+      const nodeCntStr = handledMatch[2];
+      const nodesExplored =
+        nodeCntStr !== undefined ? Number.parseInt(nodeCntStr, 10) : undefined;
+      return {
+        kind: 'table-progress',
+        hashTableInit: true,
+        ...(Number.isFinite(percent) ? { percent } : {}),
+        ...(nodesExplored !== undefined && Number.isFinite(nodesExplored)
+          ? { nodesExplored }
+          : {}),
         raw: line,
       };
     }
