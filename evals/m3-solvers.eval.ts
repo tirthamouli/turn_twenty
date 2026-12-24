@@ -28,6 +28,10 @@ import {
 import type { KociembaTables } from '../src/solvers/kociemba/tables';
 import {
   checkOptimalCapabilities,
+  CUBE48OPT_INIT_MODE_FULL,
+  CUBE48OPT_INIT_MODE_LOAD,
+  CUBE48OPT_INIT_MODE_STATUS,
+  CUBE48OPT_PINNED_TABLES,
   isAbortError,
   OPTIMAL_WASM_TIERS,
   OptimalSolverAdapter,
@@ -43,6 +47,7 @@ import type {
   OptimalWorkerRequest,
   OptimalWorkerResponse,
   TableCache,
+  WasmTier,
 } from '../src/solvers';
 import { createOptimalWorkerHandler } from '../src/solvers/optimal/optimal.worker';
 import type { EvalCheckResult, EvalMetricValue, EvalSuiteRunOutput } from './types';
@@ -57,9 +62,21 @@ export interface M5OptimalBenchmarkEntry {
   readonly is_provably_optimal?: boolean;
 }
 
+export interface M5OptimalTierResult {
+  readonly cold_start_verified: boolean;
+  readonly warm_start_verified: boolean;
+  readonly indexeddb_cached_observed: boolean;
+  readonly solve_verified: boolean;
+  readonly init_progress_observed?: boolean;
+}
+
 export interface M5OptimalWasmEvidence {
   readonly status: 'pass' | 'fail';
+  readonly tier?: string;
+  readonly tiers_verified?: readonly string[];
+  readonly tier_results?: Readonly<Partial<Record<string, M5OptimalTierResult>>>;
   readonly cross_origin_isolated?: boolean;
+  readonly indexeddb_cached_observed?: boolean;
   readonly benchmark_scrambles_optimal?: boolean;
   readonly benchmarks?: readonly M5OptimalBenchmarkEntry[];
   readonly cancel_latency_ms?: number;
@@ -429,6 +446,68 @@ function runWasmSha256Check(repoRoot: string): {
       name: 'Offline SHA-256 & manifest verification of vendored cubeopt-wasm assets',
       status: 'pass',
       detail: `${String(filesVerified)}/5 assets verified (${String(totalBytes)} bytes < ${String(MAX_WASM_ASSETS_BYTES)}), pinned ${EXPECTED_WASM_REPO}@${EXPECTED_WASM_COMMIT.slice(0, 7)}`,
+    },
+  };
+}
+
+function encodeSignedLeb128I32(value: number): Uint8Array {
+  let v = value | 0;
+  const bytes: number[] = [];
+  for (;;) {
+    const byte = v & 0x7f;
+    v >>= 7;
+    const signBit = (byte & 0x40) !== 0;
+    if ((v === 0 && !signBit) || (v === -1 && signBit)) {
+      bytes.push(byte);
+      break;
+    }
+    bytes.push(byte | 0x80);
+  }
+  return Uint8Array.from(bytes);
+}
+
+function runWasmBinaryChecksumPinsCheck(repoRoot: string): {
+  readonly check: EvalCheckResult;
+  readonly verified: boolean;
+} {
+  const wasmPath = path.join(repoRoot, 'public', 'wasm', 'cubeopt', 'cube48opt3.wasm');
+  const expectedChecksumHex = CUBE48OPT_PINNED_TABLES.cube48opt3.expectedChecksum;
+  const fail = (detail: string) => ({
+    verified: false,
+    check: {
+      id: 'wasm-binary-checksum-pins',
+      name: 'Offline SLEB128 binary checksum pin check in cube48opt3.wasm',
+      status: 'fail' as const,
+      detail,
+    },
+  });
+
+  if (!fs.existsSync(wasmPath)) {
+    return fail(`Missing cube48opt3.wasm at ${wasmPath}`);
+  }
+
+  const expectedInt = Number.parseInt(expectedChecksumHex, 16);
+  if (!Number.isFinite(expectedInt)) {
+    return fail(`Invalid expectedChecksum hex: ${expectedChecksumHex}`);
+  }
+
+  const slebBytes = encodeSignedLeb128I32(expectedInt);
+  const needle = Buffer.from([0x41, ...slebBytes]);
+  const binary = fs.readFileSync(wasmPath);
+  const offset = binary.indexOf(needle);
+  if (offset < 0) {
+    return fail(
+      `Expected i32.const ${expectedChecksumHex} (SLEB128 ${Buffer.from(slebBytes).toString('hex')}) not found in cube48opt3.wasm`,
+    );
+  }
+
+  return {
+    verified: true,
+    check: {
+      id: 'wasm-binary-checksum-pins',
+      name: 'Offline SLEB128 binary checksum pin check in cube48opt3.wasm',
+      status: 'pass',
+      detail: `Verified i32.const ${expectedChecksumHex} (SLEB128 ${Buffer.from(slebBytes).toString('hex')}) at byte offset ${String(offset + 1)} in cube48opt3.wasm`,
     },
   };
 }
@@ -819,6 +898,60 @@ async function runHardCancelLatencyCheck(): Promise<{
   }
 }
 
+function createInMemoryTableCache(): {
+  readonly cache: TableCache;
+  readonly store: Map<string, Uint8Array>;
+  readonly getDeleteCalls: () => number;
+  readonly getPersistCalls: () => number;
+} {
+  const store = new Map<string, Uint8Array>();
+  let deleteCalls = 0;
+  let persistCalls = 0;
+
+  const keyFor = (tableName: string, expectedSize: number): string =>
+    `${tableName}:${String(expectedSize)}`;
+
+  const cache: TableCache = {
+    has: (tableName, expectedSize) => Promise.resolve(store.has(keyFor(tableName, expectedSize))),
+    restoreInto: (tableName, expectedSize, targetHeap, byteOffset) => {
+      const offset = byteOffset ?? 0;
+      const saved = store.get(keyFor(tableName, expectedSize));
+      if (saved === undefined || saved.byteLength !== expectedSize) {
+        return Promise.resolve(false);
+      }
+      if (offset < 0 || offset + expectedSize > targetHeap.byteLength) {
+        return Promise.resolve(false);
+      }
+      targetHeap.set(saved, offset);
+      return Promise.resolve(true);
+    },
+    persistFrom: (tableName, sourceHeap, byteOffset, byteLength) => {
+      const offset = byteOffset ?? 0;
+      const length = byteLength ?? sourceHeap.byteLength - offset;
+      if (offset < 0 || length < 0 || offset + length > sourceHeap.byteLength) {
+        return Promise.resolve(false);
+      }
+      persistCalls += 1;
+      const copy = new Uint8Array(length);
+      copy.set(sourceHeap.subarray(offset, offset + length));
+      store.set(keyFor(tableName, length), copy);
+      return Promise.resolve(true);
+    },
+    delete: (tableName, expectedSize) => {
+      deleteCalls += 1;
+      store.delete(keyFor(tableName, expectedSize));
+      return Promise.resolve();
+    },
+  };
+
+  return {
+    cache,
+    store,
+    getDeleteCalls: () => deleteCalls,
+    getPersistCalls: () => persistCalls,
+  };
+}
+
 async function runZeroCheatBridgeCheck(): Promise<{
   readonly check: EvalCheckResult;
   readonly verified: boolean;
@@ -829,7 +962,7 @@ async function runZeroCheatBridgeCheck(): Promise<{
     caseCount,
     check: {
       id: 'zero-cheat-facelet-bridge',
-      name: 'Zero-Cheat Kociemba -> invert -> solve_scramble bridge & worker stub',
+      name: 'Zero-Cheat Kociemba -> invert -> solve_scramble bridge (cube48opt1 & cube48opt3)',
       status: 'fail' as const,
       detail,
     },
@@ -884,116 +1017,197 @@ async function runZeroCheatBridgeCheck(): Promise<{
     }
   }
 
-  // Verify the real createOptimalWorkerHandler bridge with an in-memory stub Cube48OptModule.
   const bridgeTestCase = allCases[0];
   if (bridgeTestCase === undefined) {
     return fail('Missing bridge test case', 0);
   }
   const bridgeExpectedSolution = solveKociemba(bridgeTestCase.facelets, { tables }).moves;
-  const captured: {
-    scramble: string | null;
-    maxSolutions: number | null;
-    printFn: ((line: string) => void) | null;
-  } = {
-    scramble: null,
-    maxSolutions: null,
-    printFn: null,
+  const STUB_TABLE_SIZE = 32;
+
+  const verifyBridgeResult = (
+    label: string,
+    messages: readonly OptimalWorkerResponse[],
+    capturedScramble: string | null,
+    capturedMaxSolutions: number | null,
+  ): string | null => {
+    if (capturedScramble === null || capturedMaxSolutions !== 1) {
+      return `${label}: invalid solve_scramble args (scramble=${String(capturedScramble)}, maxSolutions=${String(capturedMaxSolutions)})`;
+    }
+    const workerReproduced = toFacelets(applyMoves(solvedCube, parseMoves(capturedScramble)));
+    if (workerReproduced !== bridgeTestCase.facelets) {
+      return `${label}: canonical scramble did not reproduce input facelets`;
+    }
+    const resultMsg = messages.find((msg) => msg.type === 'result');
+    if (
+      resultMsg === undefined ||
+      resultMsg.result.mode !== 'optimal' ||
+      !resultMsg.result.isProvablyOptimal ||
+      !isSolved(applyMoves(fromFacelets(bridgeTestCase.facelets), resultMsg.result.moves))
+    ) {
+      return `${label}: did not emit a verified isProvablyOptimal result`;
+    }
+    return null;
   };
 
-  let extMemAllocated = false;
-  const stubModule: Cube48OptModule = {
-    HEAPU8: new Uint8Array(64),
-    _get_mem_ptr: () => {
-      extMemAllocated = true;
-      return 0;
+  // --- Tier 1: cube48opt1 (BFS cold init(1) -> persist -> warm init(0) -> solve) ---
+  const opt1Cache = createInMemoryTableCache();
+  const makeOpt1Module = (
+    captured: {
+      scramble: string | null;
+      maxSolutions: number | null;
+      printFn: ((line: string) => void) | null;
+      initModes: number[];
     },
-    get_table_name: () => 'stub_table',
-    get_table_size: () => 32,
-    init: (mode, nThreads) => {
-      if (mode === -1) {
+  ): Cube48OptModule => {
+    const heap = new Uint8Array(64);
+    let extMemAllocated = false;
+    return {
+      HEAPU8: heap,
+      _get_mem_ptr: () => {
+        extMemAllocated = true;
         return 0;
-      }
-      if ((mode !== 0 && mode !== 1) || nThreads < 1 || extMemAllocated) {
+      },
+      get_table_name: () => 'stub_opt1.dat',
+      get_table_size: () => STUB_TABLE_SIZE,
+      init: (mode, nThreads) => {
+        captured.initModes.push(mode);
+        if (mode === CUBE48OPT_INIT_MODE_STATUS) {
+          return 0;
+        }
+        if (mode === CUBE48OPT_INIT_MODE_FULL) {
+          if (nThreads < 1 || extMemAllocated) {
+            return -1;
+          }
+          heap.fill(0x11, 0, STUB_TABLE_SIZE);
+          captured.printFn?.(
+            `Avg: 9.605, 117567450 entry, checksum=${CUBE48OPT_PINNED_TABLES.cube48opt1.expectedChecksum} ok`,
+          );
+          return 0;
+        }
+        if (mode === CUBE48OPT_INIT_MODE_LOAD) {
+          if (nThreads < 1 || !extMemAllocated) {
+            return -1;
+          }
+          captured.printFn?.(
+            `Avg: 9.605, 117567450 entry, checksum=${CUBE48OPT_PINNED_TABLES.cube48opt1.expectedChecksum} ok`,
+          );
+          return 0;
+        }
         return -1;
-      }
-      captured.printFn?.('Avg: 9.605, 117567450 entry, checksum=0x780e1cba ok');
-      return 0;
-    },
-    solve_scramble: (scramble, _nThreads, maxSolutions) => {
-      captured.scramble = scramble;
-      captured.maxSolutions = maxSolutions;
-      const emit = captured.printFn;
-      emit?.('searching depth 4, 12 node(s), tt = 1.5ms');
-      emit?.(`Solution: ${formatMoves(bridgeExpectedSolution)}`);
-      emit?.('Cube0 finished in 4, 12 node(s), tt = 1.5ms');
-      return '';
-    },
+      },
+      solve_scramble: (scramble, _nThreads, maxSolutions) => {
+        captured.scramble = scramble;
+        captured.maxSolutions = maxSolutions;
+        captured.printFn?.('searching depth 4, 12 node(s), tt = 1.5ms');
+        captured.printFn?.(`Solution: ${formatMoves(bridgeExpectedSolution)}`);
+        captured.printFn?.('Cube0 finished in 4, 12 node(s), tt = 1.5ms');
+        return '';
+      },
+    };
   };
 
-  const noopCache: TableCache = {
-    has: () => Promise.resolve(false),
-    restoreInto: () => Promise.resolve(false),
-    persistFrom: () => Promise.resolve(true),
-    delete: () => Promise.resolve(),
+  // opt1 cold start
+  const opt1ColdCaptured = {
+    scramble: null as string | null,
+    maxSolutions: null as number | null,
+    printFn: null as ((line: string) => void) | null,
+    initModes: [] as number[],
   };
-
-  const messages: OptimalWorkerResponse[] = [];
-  const handler = createOptimalWorkerHandler(
+  const opt1ColdMessages: OptimalWorkerResponse[] = [];
+  const opt1ColdHandler = createOptimalWorkerHandler(
     (msg) => {
-      messages.push(msg);
+      opt1ColdMessages.push(msg);
     },
     {
       loadModuleFactory: () =>
         Promise.resolve((options) => {
-          captured.printFn = options?.print ?? null;
-          return Promise.resolve(stubModule);
+          opt1ColdCaptured.printFn = options?.print ?? null;
+          return Promise.resolve(makeOpt1Module(opt1ColdCaptured));
         }),
-      tableCache: noopCache,
+      tableCache: opt1Cache.cache,
       solveFastForBridge: (facelets) => solveKociemba(facelets, { tables }).moves,
       hardwareConcurrency: 2,
       getOrigin: () => 'http://localhost',
     },
   );
-
-  await handler({
+  await opt1ColdHandler({
     type: 'solve',
     requestId: 1,
     facelets: bridgeTestCase.facelets,
     tier: 'cube48opt1',
     threads: 2,
   });
-
-  if (captured.scramble === null || captured.maxSolutions !== 1) {
-    return fail(
-      `Worker stub received invalid solve_scramble args (scramble=${String(captured.scramble)}, maxSolutions=${String(captured.maxSolutions)})`,
-      allCases.length,
-    );
+  const opt1ColdErr = verifyBridgeResult(
+    'cube48opt1 cold',
+    opt1ColdMessages,
+    opt1ColdCaptured.scramble,
+    opt1ColdCaptured.maxSolutions,
+  );
+  if (opt1ColdErr !== null) {
+    return fail(opt1ColdErr, allCases.length);
   }
-  const workerReproduced = toFacelets(applyMoves(solvedCube, parseMoves(captured.scramble)));
-  if (workerReproduced !== bridgeTestCase.facelets) {
-    return fail('Worker bridge canonical scramble did not reproduce input facelets', allCases.length);
-  }
-
-  const resultMsg = messages.find((msg) => msg.type === 'result');
-  if (
-    resultMsg === undefined ||
-    resultMsg.result.mode !== 'optimal' ||
-    !resultMsg.result.isProvablyOptimal ||
-    !isSolved(applyMoves(fromFacelets(bridgeTestCase.facelets), resultMsg.result.moves))
-  ) {
-    return fail('Worker bridge did not emit a verified isProvablyOptimal result', allCases.length);
+  if (opt1ColdCaptured.initModes[0] !== CUBE48OPT_INIT_MODE_FULL || opt1Cache.getPersistCalls() !== 1) {
+    return fail('cube48opt1 cold start did not invoke init(1) and persist cache', allCases.length);
   }
 
-  // Also verify immediate solved-cube short circuit.
-  messages.length = 0;
-  await handler({
+  // opt1 warm start
+  const opt1WarmCaptured = {
+    scramble: null as string | null,
+    maxSolutions: null as number | null,
+    printFn: null as ((line: string) => void) | null,
+    initModes: [] as number[],
+  };
+  const opt1WarmMessages: OptimalWorkerResponse[] = [];
+  const opt1WarmHandler = createOptimalWorkerHandler(
+    (msg) => {
+      opt1WarmMessages.push(msg);
+    },
+    {
+      loadModuleFactory: () =>
+        Promise.resolve((options) => {
+          opt1WarmCaptured.printFn = options?.print ?? null;
+          return Promise.resolve(makeOpt1Module(opt1WarmCaptured));
+        }),
+      tableCache: opt1Cache.cache,
+      solveFastForBridge: (facelets) => solveKociemba(facelets, { tables }).moves,
+      hardwareConcurrency: 2,
+      getOrigin: () => 'http://localhost',
+    },
+  );
+  await opt1WarmHandler({
     type: 'solve',
     requestId: 2,
+    facelets: bridgeTestCase.facelets,
+    tier: 'cube48opt1',
+    threads: 2,
+  });
+  const opt1WarmErr = verifyBridgeResult(
+    'cube48opt1 warm',
+    opt1WarmMessages,
+    opt1WarmCaptured.scramble,
+    opt1WarmCaptured.maxSolutions,
+  );
+  if (opt1WarmErr !== null) {
+    return fail(opt1WarmErr, allCases.length);
+  }
+  if (opt1WarmCaptured.initModes[0] !== CUBE48OPT_INIT_MODE_LOAD) {
+    return fail('cube48opt1 warm start did not invoke init(0)', allCases.length);
+  }
+  const opt1WarmResult = opt1WarmMessages.find((msg) => msg.type === 'result');
+  if (opt1WarmResult === undefined || !opt1WarmResult.cachedInIndexedDb) {
+    return fail('cube48opt1 warm start did not report cachedInIndexedDb=true', allCases.length);
+  }
+
+  // Immediate solved-cube short circuit.
+  opt1ColdMessages.length = 0;
+  await opt1ColdHandler({
+    type: 'solve',
+    requestId: 3,
     facelets: SOLVED_FACELETS,
     tier: 'cube48opt1',
     threads: 2,
   });
-  const solvedMsg = messages.find((msg) => msg.type === 'result');
+  const solvedMsg = opt1ColdMessages.find((msg) => msg.type === 'result');
   if (
     solvedMsg === undefined ||
     solvedMsg.result.moveCount !== 0 ||
@@ -1002,14 +1216,252 @@ async function runZeroCheatBridgeCheck(): Promise<{
     return fail('Worker bridge solved-cube short circuit failed', allCases.length);
   }
 
+  // --- Tier 2: cube48opt3 (hash-table cold init(1) -> progress -> init(-1) -> persist -> warm init(0) -> corrupt cache rc=1 recovery) ---
+  const opt3Cache = createInMemoryTableCache();
+  const makeOpt3Module = (
+    captured: {
+      scramble: string | null;
+      maxSolutions: number | null;
+      printFn: ((line: string) => void) | null;
+      initModes: number[];
+    },
+    options?: { readonly failWarmLoad?: boolean },
+  ): Cube48OptModule => {
+    const heap = new Uint8Array(64);
+    let extMemAllocated = false;
+    let initialized = false;
+    return {
+      HEAPU8: heap,
+      _get_mem_ptr: () => {
+        extMemAllocated = true;
+        return 0;
+      },
+      get_table_name: () => 'stub_opt3.dat',
+      get_table_size: () => STUB_TABLE_SIZE,
+      init: (mode, nThreads) => {
+        captured.initModes.push(mode);
+        if (mode === CUBE48OPT_INIT_MODE_STATUS) {
+          return initialized ? 0 : 1;
+        }
+        if (mode === CUBE48OPT_INIT_MODE_FULL) {
+          if (nThreads < 1 || extMemAllocated) {
+            return -1;
+          }
+          captured.printFn?.('use hash table');
+          captured.printFn?.('small table init end, depth=6, size=0');
+          captured.printFn?.('handled 1%, node_cnt=100000');
+          captured.printFn?.('handled 42%, node_cnt=1145697972');
+          captured.printFn?.('handled 94%, node_cnt=2400000000');
+          heap.fill(0x33, 0, STUB_TABLE_SIZE);
+          initialized = true;
+          return 0;
+        }
+        if (mode === CUBE48OPT_INIT_MODE_LOAD) {
+          if (nThreads < 1 || !extMemAllocated) {
+            return -1;
+          }
+          if (options?.failWarmLoad === true) {
+            return 1;
+          }
+          captured.printFn?.(
+            `Avg: 10.422, 940539600 entry, checksum=${CUBE48OPT_PINNED_TABLES.cube48opt3.expectedChecksum} ok`,
+          );
+          initialized = true;
+          return 0;
+        }
+        return -1;
+      },
+      solve_scramble: (scramble, _nThreads, maxSolutions) => {
+        captured.scramble = scramble;
+        captured.maxSolutions = maxSolutions;
+        captured.printFn?.('searching depth 4, 12 node(s), tt = 1.5ms');
+        captured.printFn?.(`Solution: ${formatMoves(bridgeExpectedSolution)}`);
+        captured.printFn?.('Cube0 finished in 4, 12 node(s), tt = 1.5ms');
+        return '';
+      },
+    };
+  };
+
+  // opt3 cold start (hash table init, NO Avg/checksum, incremental progress, init(-1) === 0, non-zero HEAPU8)
+  const opt3ColdCaptured = {
+    scramble: null as string | null,
+    maxSolutions: null as number | null,
+    printFn: null as ((line: string) => void) | null,
+    initModes: [] as number[],
+  };
+  const opt3ColdMessages: OptimalWorkerResponse[] = [];
+  const opt3ColdHandler = createOptimalWorkerHandler(
+    (msg) => {
+      opt3ColdMessages.push(msg);
+    },
+    {
+      loadModuleFactory: () =>
+        Promise.resolve((options) => {
+          opt3ColdCaptured.printFn = options?.print ?? null;
+          return Promise.resolve(makeOpt3Module(opt3ColdCaptured));
+        }),
+      tableCache: opt3Cache.cache,
+      solveFastForBridge: (facelets) => solveKociemba(facelets, { tables }).moves,
+      hardwareConcurrency: 4,
+      getOrigin: () => 'http://localhost',
+    },
+  );
+  await opt3ColdHandler({
+    type: 'solve',
+    requestId: 4,
+    facelets: bridgeTestCase.facelets,
+    tier: 'cube48opt3',
+    threads: 4,
+  });
+  const opt3ColdErr = verifyBridgeResult(
+    'cube48opt3 cold',
+    opt3ColdMessages,
+    opt3ColdCaptured.scramble,
+    opt3ColdCaptured.maxSolutions,
+  );
+  if (opt3ColdErr !== null) {
+    return fail(opt3ColdErr, allCases.length);
+  }
+  const opt3ProgressMessages = opt3ColdMessages.filter(
+    (msg) =>
+      msg.type === 'progress' &&
+      msg.progress.phase === 'initializing' &&
+      typeof msg.progress.message === 'string' &&
+      msg.progress.message.startsWith('Building table '),
+  );
+  if (opt3ProgressMessages.length < 3) {
+    return fail(
+      `cube48opt3 cold start emitted only ${String(opt3ProgressMessages.length)} table-progress messages (expected >= 3)`,
+      allCases.length,
+    );
+  }
+  if (
+    opt3ColdCaptured.initModes[0] !== CUBE48OPT_INIT_MODE_FULL ||
+    opt3ColdCaptured.initModes[1] !== CUBE48OPT_INIT_MODE_STATUS ||
+    opt3Cache.getPersistCalls() !== 1
+  ) {
+    return fail(
+      `cube48opt3 cold start init sequence mismatch: [${opt3ColdCaptured.initModes.join(', ')}], persists=${String(opt3Cache.getPersistCalls())}`,
+      allCases.length,
+    );
+  }
+
+  // opt3 warm start (init(0) emitting Avg: 10.422 ... checksum=0x8185c3b4 ok)
+  const opt3WarmCaptured = {
+    scramble: null as string | null,
+    maxSolutions: null as number | null,
+    printFn: null as ((line: string) => void) | null,
+    initModes: [] as number[],
+  };
+  const opt3WarmMessages: OptimalWorkerResponse[] = [];
+  const opt3WarmHandler = createOptimalWorkerHandler(
+    (msg) => {
+      opt3WarmMessages.push(msg);
+    },
+    {
+      loadModuleFactory: () =>
+        Promise.resolve((options) => {
+          opt3WarmCaptured.printFn = options?.print ?? null;
+          return Promise.resolve(makeOpt3Module(opt3WarmCaptured));
+        }),
+      tableCache: opt3Cache.cache,
+      solveFastForBridge: (facelets) => solveKociemba(facelets, { tables }).moves,
+      hardwareConcurrency: 4,
+      getOrigin: () => 'http://localhost',
+    },
+  );
+  await opt3WarmHandler({
+    type: 'solve',
+    requestId: 5,
+    facelets: bridgeTestCase.facelets,
+    tier: 'cube48opt3',
+    threads: 4,
+  });
+  const opt3WarmErr = verifyBridgeResult(
+    'cube48opt3 warm',
+    opt3WarmMessages,
+    opt3WarmCaptured.scramble,
+    opt3WarmCaptured.maxSolutions,
+  );
+  if (opt3WarmErr !== null) {
+    return fail(opt3WarmErr, allCases.length);
+  }
+  if (opt3WarmCaptured.initModes[0] !== CUBE48OPT_INIT_MODE_LOAD) {
+    return fail('cube48opt3 warm start did not invoke init(0)', allCases.length);
+  }
+  const opt3WarmResult = opt3WarmMessages.find((msg) => msg.type === 'result');
+  if (opt3WarmResult === undefined || !opt3WarmResult.cachedInIndexedDb) {
+    return fail('cube48opt3 warm start did not report cachedInIndexedDb=true', allCases.length);
+  }
+
+  // opt3 corrupt-cache warm init(0) -> rc=1 -> delete -> fresh cold init(1) recovery
+  const opt3RecoveryCaptured = {
+    scramble: null as string | null,
+    maxSolutions: null as number | null,
+    printFn: null as ((line: string) => void) | null,
+    initModes: [] as number[],
+  };
+  let opt3FactoryCalls = 0;
+  const opt3RecoveryMessages: OptimalWorkerResponse[] = [];
+  const opt3RecoveryHandler = createOptimalWorkerHandler(
+    (msg) => {
+      opt3RecoveryMessages.push(msg);
+    },
+    {
+      loadModuleFactory: () =>
+        Promise.resolve((options) => {
+          opt3FactoryCalls += 1;
+          opt3RecoveryCaptured.printFn = options?.print ?? null;
+          return Promise.resolve(
+            makeOpt3Module(opt3RecoveryCaptured, {
+              failWarmLoad: opt3FactoryCalls === 1,
+            }),
+          );
+        }),
+      tableCache: opt3Cache.cache,
+      solveFastForBridge: (facelets) => solveKociemba(facelets, { tables }).moves,
+      hardwareConcurrency: 4,
+      getOrigin: () => 'http://localhost',
+    },
+  );
+  await opt3RecoveryHandler({
+    type: 'solve',
+    requestId: 6,
+    facelets: bridgeTestCase.facelets,
+    tier: 'cube48opt3',
+    threads: 4,
+  });
+  const opt3RecoveryErr = verifyBridgeResult(
+    'cube48opt3 corrupt-cache recovery',
+    opt3RecoveryMessages,
+    opt3RecoveryCaptured.scramble,
+    opt3RecoveryCaptured.maxSolutions,
+  );
+  if (opt3RecoveryErr !== null) {
+    return fail(opt3RecoveryErr, allCases.length);
+  }
+  if (
+    opt3Cache.getDeleteCalls() !== 1 ||
+    opt3FactoryCalls !== 2 ||
+    opt3RecoveryCaptured.initModes[0] !== CUBE48OPT_INIT_MODE_LOAD ||
+    opt3RecoveryCaptured.initModes[1] !== CUBE48OPT_INIT_MODE_FULL ||
+    opt3RecoveryCaptured.initModes[2] !== CUBE48OPT_INIT_MODE_STATUS ||
+    opt3Cache.getPersistCalls() !== 2
+  ) {
+    return fail(
+      `cube48opt3 corrupt-cache recovery mismatch: deletes=${String(opt3Cache.getDeleteCalls())}, factoryCalls=${String(opt3FactoryCalls)}, initModes=[${opt3RecoveryCaptured.initModes.join(', ')}], persists=${String(opt3Cache.getPersistCalls())}`,
+      allCases.length,
+    );
+  }
+
   return {
     verified: true,
     caseCount: allCases.length,
     check: {
       id: 'zero-cheat-facelet-bridge',
-      name: 'Zero-Cheat Kociemba -> invert -> solve_scramble bridge & worker stub',
+      name: 'Zero-Cheat Kociemba -> invert -> solve_scramble bridge (cube48opt1 & cube48opt3)',
       status: 'pass',
-      detail: `4 presets/benchmarks + ${String(BRIDGE_RANDOM_CASES)} random states (${String(allCases.length)} cases) + createOptimalWorkerHandler stub verified`,
+      detail: `${String(allCases.length)} states + cube48opt1 (cold/warm) + cube48opt3 (hash-table cold, progress, init(-1), warm init(0), corrupt-cache recovery) verified`,
     },
   };
 }
@@ -1201,6 +1653,35 @@ function parseBenchmarkEntry(value: unknown): M5OptimalBenchmarkEntry | null {
   };
 }
 
+function parseTierResultEntry(value: unknown): M5OptimalTierResult | null {
+  if (!isPlainRecord(value)) {
+    return null;
+  }
+  const coldStart = value['cold_start_verified'];
+  const warmStart = value['warm_start_verified'];
+  const idbCached = value['indexeddb_cached_observed'];
+  const solveVerified = value['solve_verified'];
+  const initProgress = value['init_progress_observed'];
+  if (
+    typeof coldStart !== 'boolean' ||
+    typeof warmStart !== 'boolean' ||
+    typeof idbCached !== 'boolean' ||
+    typeof solveVerified !== 'boolean'
+  ) {
+    return null;
+  }
+  if (initProgress !== undefined && typeof initProgress !== 'boolean') {
+    return null;
+  }
+  return {
+    cold_start_verified: coldStart,
+    warm_start_verified: warmStart,
+    indexeddb_cached_observed: idbCached,
+    solve_verified: solveVerified,
+    ...(initProgress !== undefined ? { init_progress_observed: initProgress } : {}),
+  };
+}
+
 function parseM5OptimalEvidence(value: unknown): M5OptimalWasmEvidence | null {
   if (!isPlainRecord(value)) {
     return null;
@@ -1210,12 +1691,46 @@ function parseM5OptimalEvidence(value: unknown): M5OptimalWasmEvidence | null {
     return null;
   }
 
+  const tier = value['tier'];
+  const rawTiersVerified = value['tiers_verified'];
+  const rawTierResults = value['tier_results'];
   const crossOriginIsolated = value['cross_origin_isolated'];
+  const indexeddbCachedObserved = value['indexeddb_cached_observed'];
   const benchmarkScramblesOptimal = value['benchmark_scrambles_optimal'];
   const cancelLatencyMs = value['cancel_latency_ms'];
   const rawBenchmarks = value['benchmarks'];
 
+  if (tier !== undefined && typeof tier !== 'string') {
+    return null;
+  }
+  let tiersVerified: string[] | undefined;
+  if (rawTiersVerified !== undefined) {
+    if (
+      !Array.isArray(rawTiersVerified) ||
+      !rawTiersVerified.every((entry: unknown) => typeof entry === 'string')
+    ) {
+      return null;
+    }
+    tiersVerified = [...rawTiersVerified];
+  }
+  let tierResults: Record<string, M5OptimalTierResult> | undefined;
+  if (rawTierResults !== undefined) {
+    if (!isPlainRecord(rawTierResults)) {
+      return null;
+    }
+    tierResults = {};
+    for (const [key, rawTierResult] of Object.entries(rawTierResults)) {
+      const parsedTierResult = parseTierResultEntry(rawTierResult);
+      if (parsedTierResult === null) {
+        return null;
+      }
+      tierResults[key] = parsedTierResult;
+    }
+  }
   if (crossOriginIsolated !== undefined && typeof crossOriginIsolated !== 'boolean') {
+    return null;
+  }
+  if (indexeddbCachedObserved !== undefined && typeof indexeddbCachedObserved !== 'boolean') {
     return null;
   }
   if (benchmarkScramblesOptimal !== undefined && typeof benchmarkScramblesOptimal !== 'boolean') {
@@ -1242,13 +1757,66 @@ function parseM5OptimalEvidence(value: unknown): M5OptimalWasmEvidence | null {
 
   return {
     status,
+    ...(tier !== undefined ? { tier } : {}),
+    ...(tiersVerified !== undefined ? { tiers_verified: tiersVerified } : {}),
+    ...(tierResults !== undefined ? { tier_results: tierResults } : {}),
     ...(crossOriginIsolated !== undefined ? { cross_origin_isolated: crossOriginIsolated } : {}),
+    ...(indexeddbCachedObserved !== undefined
+      ? { indexeddb_cached_observed: indexeddbCachedObserved }
+      : {}),
     ...(benchmarkScramblesOptimal !== undefined
       ? { benchmark_scrambles_optimal: benchmarkScramblesOptimal }
       : {}),
     ...(benchmarks !== undefined ? { benchmarks } : {}),
     ...(cancelLatencyMs !== undefined ? { cancel_latency_ms: cancelLatencyMs } : {}),
   };
+}
+
+function validateDualTierEvidence(
+  evidence: M5OptimalWasmEvidence,
+  problems: string[],
+): void {
+  const defaultDesktopTier: WasmTier = 'cube48opt3';
+  if (evidence.tier !== defaultDesktopTier) {
+    problems.push(`optimal_wasm.tier=${String(evidence.tier)} (expected ${defaultDesktopTier})`);
+  }
+
+  const verifiedSet = new Set(evidence.tiers_verified ?? []);
+  for (const requiredTier of OPTIMAL_WASM_TIERS) {
+    if (!verifiedSet.has(requiredTier)) {
+      problems.push(`tiers_verified missing required tier: ${requiredTier}`);
+    }
+  }
+
+  if (evidence.tier_results === undefined) {
+    problems.push('missing optimal_wasm.tier_results');
+    return;
+  }
+
+  for (const requiredTier of OPTIMAL_WASM_TIERS) {
+    const result = evidence.tier_results[requiredTier];
+    if (result === undefined) {
+      problems.push(`tier_results missing required tier: ${requiredTier}`);
+      continue;
+    }
+    if (!result.cold_start_verified) {
+      problems.push(`tier_results.${requiredTier}.cold_start_verified=false`);
+    }
+    if (!result.warm_start_verified) {
+      problems.push(`tier_results.${requiredTier}.warm_start_verified=false`);
+    }
+    if (!result.indexeddb_cached_observed) {
+      problems.push(`tier_results.${requiredTier}.indexeddb_cached_observed=false`);
+    }
+    if (!result.solve_verified) {
+      problems.push(`tier_results.${requiredTier}.solve_verified=false`);
+    }
+    if (requiredTier === 'cube48opt3' && result.init_progress_observed !== true) {
+      problems.push(
+        `tier_results.cube48opt3.init_progress_observed=${String(result.init_progress_observed)} (expected true)`,
+      );
+    }
+  }
 }
 
 function runLiveWasmOptimalityProbe(m5ResultsPath: string): {
@@ -1316,8 +1884,12 @@ function runLiveWasmOptimalityProbe(m5ResultsPath: string): {
   if (evidence.status !== 'pass') {
     problems.push(`optimal_wasm.status=${evidence.status}`);
   }
+  validateDualTierEvidence(evidence, problems);
   if (evidence.cross_origin_isolated === false) {
     problems.push('cross_origin_isolated=false');
+  }
+  if (evidence.indexeddb_cached_observed === false) {
+    problems.push('indexeddb_cached_observed=false');
   }
   if (evidence.benchmark_scrambles_optimal === false) {
     problems.push('benchmark_scrambles_optimal=false');
@@ -1364,7 +1936,7 @@ function runLiveWasmOptimalityProbe(m5ResultsPath: string): {
       id: 'live-wasm-optimality',
       name: 'Live browser WASM optimality probe (evals/m5-e2e-results.json)',
       status: 'pass',
-      detail: `Auto-upgraded from M5 browser evidence (${String(benchCount)} benchmarks verified optimal)`,
+      detail: `Auto-upgraded from M5 browser evidence (${OPTIMAL_WASM_TIERS.join(' & ')} verified, ${String(benchCount)} benchmarks optimal)`,
     },
   };
 }
@@ -1376,6 +1948,7 @@ export async function runM3OptimalWasmEval(
   const m5ResultsPath = options?.m5ResultsPath ?? path.join(repoRoot, 'evals', 'm5-e2e-results.json');
 
   const sha = runWasmSha256Check(repoRoot);
+  const checksumPins = runWasmBinaryChecksumPinsCheck(repoRoot);
   const coop = await runCoopCoepFallbackCheck();
   const cancel = await runHardCancelLatencyCheck();
   const bridge = await runZeroCheatBridgeCheck();
@@ -1384,6 +1957,7 @@ export async function runM3OptimalWasmEval(
 
   const checks: readonly EvalCheckResult[] = [
     sha.check,
+    checksumPins.check,
     coop.check,
     cancel.check,
     bridge.check,
@@ -1395,6 +1969,7 @@ export async function runM3OptimalWasmEval(
     sha256_assets_verified: sha.verified,
     sha256_files_verified: sha.filesVerified,
     wasm_assets_total_bytes: sha.totalBytes,
+    wasm_binary_checksum_pins_verified: checksumPins.verified,
     coop_coep_fallback_verified: coop.verified,
     hard_cancel_latency_ms: cancel.maxLatencyMs,
     hard_cancel_trials: cancel.trials,

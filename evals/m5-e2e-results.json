@@ -63,7 +63,31 @@
   },
   "optimal_wasm": {
     "status": "pass",
-    "tier": "cube48opt1",
+    "tier": "cube48opt3",
+    "tiers_verified": ["cube48opt1", "cube48opt3"],
+    "tier_results": {
+      "cube48opt1": {
+        "cold_start_verified": true,
+        "warm_start_verified": true,
+        "indexeddb_cached_observed": true,
+        "solve_verified": true,
+        "cold_sexy_move_ms": 449,
+        "warm_sexy_move_ms": 446,
+        "checkerboard_ms": 90,
+        "easy_6move_ms": 63
+      },
+      "cube48opt3": {
+        "cold_start_verified": true,
+        "warm_start_verified": true,
+        "init_progress_observed": true,
+        "indexeddb_cached_observed": true,
+        "solve_verified": true,
+        "cold_sexy_move_ms": 438,
+        "warm_sexy_move_ms": 444,
+        "checkerboard_ms": 110,
+        "easy_6move_ms": 91
+      }
+    },
     "cross_origin_isolated": true,
     "indexeddb_cached_observed": true,
     "benchmark_scrambles_optimal": true,
@@ -76,7 +100,7 @@
         "expected_exact_htm": 4,
         "actual_htm": 4,
         "fast_htm": 10,
-        "solve_time_ms": 495,
+        "solve_time_ms": 444,
         "solution": "U R U' R'",
         "verified_solved": true,
         "is_provably_optimal": true
@@ -87,8 +111,8 @@
         "expected_exact_htm": 6,
         "actual_htm": 6,
         "fast_htm": 6,
-        "solve_time_ms": 111,
-        "solution": "U2 D2 F2 B2 R2 L2",
+        "solve_time_ms": 110,
+        "solution": "U2 D2 R2 L2 F2 B2",
         "verified_solved": true,
         "is_provably_optimal": true
       },
@@ -97,12 +121,20 @@
         "scramble": "R U F' L D' B",
         "expected_max_htm": 6,
         "actual_htm": 6,
-        "solve_time_ms": 49,
+        "solve_time_ms": 91,
         "solution": "B' D L' F U' R'",
         "verified_solved": true,
         "is_provably_optimal": true
       }
     ]
+  },
+  "production_subpath_preview": {
+    "base_path": "/turn_twenty/",
+    "preview_origin": "http://localhost:4173",
+    "cross_origin_isolated": true,
+    "wasm_assets_loaded_under_subpath": true,
+    "coi_serviceworker_registered_or_headers_active": true,
+    "console_errors": 0
   },
   "screenshots": [
     "docs/eval-results/screenshots/desktop-dark-plain.png",

@@ -7,6 +7,7 @@ import {
   isSolved,
   parseMoves,
 } from '../src/core';
+import { OPTIMAL_WASM_TIERS } from '../src/solvers';
 import type { EvalCheckResult, EvalMetricValue, EvalSuiteRunOutput } from './types';
 
 export interface M5BrowserE2eEvalOptions {
@@ -622,12 +623,14 @@ function crossVerifyBenchmarkWithCore(
 function verifyOptimalWasmBenchmarks(root: Record<string, unknown>): {
   readonly check: EvalCheckResult;
   readonly benchmarksVerified: number;
+  readonly tiersVerifiedCount: number;
   readonly indexeddbCachedObserved: boolean;
   readonly browserCancelVerified: boolean;
 } {
   const problems: string[] = [];
   const optimal = root['optimal_wasm'];
   let benchmarksVerified = 0;
+  let tiersVerifiedCount = 0;
   let indexeddbCachedObserved = false;
   let browserCancelVerified = false;
 
@@ -637,6 +640,73 @@ function verifyOptimalWasmBenchmarks(root: Record<string, unknown>): {
     if (optimal['status'] !== 'pass') {
       problems.push(`optimal_wasm.status=${String(optimal['status'])}`);
     }
+    if (optimal['tier'] !== 'cube48opt3') {
+      problems.push(`optimal_wasm.tier=${String(optimal['tier'])} (expected cube48opt3)`);
+    }
+
+    const rawTiersVerified = optimal['tiers_verified'];
+    const tiersSet = new Set<string>();
+    if (
+      !Array.isArray(rawTiersVerified) ||
+      !rawTiersVerified.every((entry: unknown) => typeof entry === 'string')
+    ) {
+      problems.push('optimal_wasm.tiers_verified must be an array of tier strings');
+    } else {
+      for (const entry of rawTiersVerified) {
+        tiersSet.add(entry);
+      }
+      for (const requiredTier of OPTIMAL_WASM_TIERS) {
+        if (!tiersSet.has(requiredTier)) {
+          problems.push(`tiers_verified missing required tier: ${requiredTier}`);
+        }
+      }
+    }
+
+    const rawTierResults = optimal['tier_results'];
+    if (!isPlainRecord(rawTierResults)) {
+      problems.push('missing optimal_wasm.tier_results object');
+    } else {
+      for (const requiredTier of OPTIMAL_WASM_TIERS) {
+        const tierEntry = rawTierResults[requiredTier];
+        if (!isPlainRecord(tierEntry)) {
+          problems.push(`tier_results missing required tier: ${requiredTier}`);
+          continue;
+        }
+        const tierProblemsBefore = problems.length;
+        if (tierEntry['cold_start_verified'] !== true) {
+          problems.push(
+            `tier_results.${requiredTier}.cold_start_verified=${String(tierEntry['cold_start_verified'])}`,
+          );
+        }
+        if (tierEntry['warm_start_verified'] !== true) {
+          problems.push(
+            `tier_results.${requiredTier}.warm_start_verified=${String(tierEntry['warm_start_verified'])}`,
+          );
+        }
+        if (tierEntry['indexeddb_cached_observed'] !== true) {
+          problems.push(
+            `tier_results.${requiredTier}.indexeddb_cached_observed=${String(tierEntry['indexeddb_cached_observed'])}`,
+          );
+        }
+        if (tierEntry['solve_verified'] !== true) {
+          problems.push(
+            `tier_results.${requiredTier}.solve_verified=${String(tierEntry['solve_verified'])}`,
+          );
+        }
+        if (
+          requiredTier === 'cube48opt3' &&
+          tierEntry['init_progress_observed'] !== true
+        ) {
+          problems.push(
+            `tier_results.cube48opt3.init_progress_observed=${String(tierEntry['init_progress_observed'])}`,
+          );
+        }
+        if (problems.length === tierProblemsBefore && tiersSet.has(requiredTier)) {
+          tiersVerifiedCount += 1;
+        }
+      }
+    }
+
     if (optimal['cross_origin_isolated'] !== true) {
       problems.push(`cross_origin_isolated=${String(optimal['cross_origin_isolated'])}`);
     }
@@ -758,15 +828,64 @@ function verifyOptimalWasmBenchmarks(root: Record<string, unknown>): {
 
   return {
     benchmarksVerified,
+    tiersVerifiedCount,
     indexeddbCachedObserved,
     browserCancelVerified,
     check: {
       id: 'e2e-optimal-wasm-benchmarks',
-      name: 'Live Chromium Optimal WASM benchmarks, IDB cache & cancel verification',
+      name: 'Live Chromium dual-tier Optimal WASM benchmarks, IDB cache & cancel verification',
       status: problems.length === 0 ? 'pass' : 'fail',
       detail:
         problems.length === 0
-          ? `${String(benchmarksVerified)}/${String(REQUIRED_BENCHMARKS.length)} optimal benchmarks verified (including Core solution check), IDB cache & cancel verified`
+          ? `${String(tiersVerifiedCount)}/${String(OPTIMAL_WASM_TIERS.length)} tiers (${OPTIMAL_WASM_TIERS.join(' & ')}), ${String(benchmarksVerified)}/${String(REQUIRED_BENCHMARKS.length)} optimal benchmarks (Core-verified), IDB cache & cancel verified`
+          : problems.join('; '),
+    },
+  };
+}
+
+function verifyProductionSubpathPreview(root: Record<string, unknown>): {
+  readonly check: EvalCheckResult;
+  readonly verified: boolean;
+} {
+  const problems: string[] = [];
+  const preview = root['production_subpath_preview'];
+
+  if (!isPlainRecord(preview)) {
+    problems.push('missing production_subpath_preview object');
+  } else {
+    if (preview['base_path'] !== '/turn_twenty/') {
+      problems.push(`base_path=${String(preview['base_path'])} (expected /turn_twenty/)`);
+    }
+    if (!isNonEmptyString(preview['preview_origin'])) {
+      problems.push(`invalid preview_origin=${String(preview['preview_origin'])}`);
+    }
+    if (preview['cross_origin_isolated'] !== true) {
+      problems.push(`cross_origin_isolated=${String(preview['cross_origin_isolated'])}`);
+    }
+    if (preview['wasm_assets_loaded_under_subpath'] !== true) {
+      problems.push(
+        `wasm_assets_loaded_under_subpath=${String(preview['wasm_assets_loaded_under_subpath'])}`,
+      );
+    }
+    if (preview['coi_serviceworker_registered_or_headers_active'] !== true) {
+      problems.push(
+        `coi_serviceworker_registered_or_headers_active=${String(preview['coi_serviceworker_registered_or_headers_active'])}`,
+      );
+    }
+    if (preview['console_errors'] !== 0) {
+      problems.push(`console_errors=${String(preview['console_errors'])} (expected 0)`);
+    }
+  }
+
+  return {
+    verified: problems.length === 0,
+    check: {
+      id: 'e2e-production-subpath-preview',
+      name: 'Production subpath preview (/turn_twenty/), COI & WASM loading verification',
+      status: problems.length === 0 ? 'pass' : 'fail',
+      detail:
+        problems.length === 0
+          ? 'base_path=/turn_twenty/, cross_origin_isolated=true, wasm_assets_loaded_under_subpath=true, coi_active=true, console_errors=0'
           : problems.join('; '),
     },
   };
@@ -896,6 +1015,7 @@ export function runM5BrowserE2eEval(options?: M5BrowserE2eEvalOptions): EvalSuit
   const desktopGeometry = verifyDesktopGeometry(parsed);
   const mobileGeometry = verifyMobileGeometry(parsed);
   const optimal = verifyOptimalWasmBenchmarks(parsed);
+  const subpathPreview = verifyProductionSubpathPreview(parsed);
   const screenshots = verifyProofScreenshots(parsed, repoRoot);
 
   const checks: readonly EvalCheckResult[] = [
@@ -907,6 +1027,7 @@ export function runM5BrowserE2eEval(options?: M5BrowserE2eEvalOptions): EvalSuit
     desktopGeometry,
     mobileGeometry,
     optimal.check,
+    subpathPreview.check,
     screenshots.check,
   ];
 
@@ -921,9 +1042,11 @@ export function runM5BrowserE2eEval(options?: M5BrowserE2eEvalOptions): EvalSuit
     zero_native_scrollbars: ux.zeroNativeScrollbars,
     non_overlapping_banners: ux.nonOverlappingBanners,
     scramble_split_menu_items: ux.scrambleSplitMenuItems,
+    optimal_tiers_verified: optimal.tiersVerifiedCount,
     optimal_benchmarks_verified: optimal.benchmarksVerified,
     indexeddb_cached_observed: optimal.indexeddbCachedObserved,
     browser_cancel_verified: optimal.browserCancelVerified,
+    production_subpath_preview_verified: subpathPreview.verified,
     screenshots_verified: screenshots.screenshotsVerified,
   };
 

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "project": "turn_twenty",
-  "generated_at": "2026-12-24T20:51:21.703Z",
-  "git_sha": "b2abdc60315f9f77d730dcb7bd779f764a67dcce",
+  "generated_at": "2026-12-24T22:42:10.333Z",
+  "git_sha": "81431f45613ffaaabbb00544298f71e0447510ef",
   "node_version": "v24.15.0",
   "milestone": "M5",
   "summary": {
@@ -18,7 +18,7 @@
       "milestone": "M1",
       "name": "Core Mathematical & Group-Theory Invariants",
       "status": "pass",
-      "duration_ms": 204.84,
+      "duration_ms": 265.79,
       "thresholds": {
         "random_walk_steps": 10000,
         "parity_error_codes_verified": 8,
@@ -77,7 +77,7 @@
       "milestone": "M2",
       "name": "3D Pivot Snap-to-Grid & Playback Zero-Drift Stress",
       "status": "pass",
-      "duration_ms": 161.33,
+      "duration_ms": 213.11,
       "thresholds": {
         "consecutive_moves": 500,
         "deterministic_scrubs": 100,
@@ -126,7 +126,7 @@
       "milestone": "M3",
       "name": "Custom Kociemba Two-Phase Fast Solver (100 Random States)",
       "status": "pass",
-      "duration_ms": 4609.01,
+      "duration_ms": 4516.99,
       "thresholds": {
         "sample_size": 100,
         "pass_rate": 1,
@@ -138,21 +138,21 @@
         "sample_size": 100,
         "verified_solved": 100,
         "pass_rate": 1,
-        "table_init_ms": 488.41,
+        "table_init_ms": 573.58,
         "table_total_bytes": 5815005,
         "min_htm_moves": 17,
-        "avg_htm_moves": 20.06,
+        "avg_htm_moves": 20.02,
         "max_htm_moves": 22,
-        "p50_solve_ms": 31.02,
-        "p95_solve_ms": 80.1,
-        "max_solve_ms": 102.51
+        "p50_solve_ms": 27.25,
+        "p95_solve_ms": 80.07,
+        "max_solve_ms": 80.16
       },
       "checks": [
         {
           "id": "kociemba-table-init",
           "name": "Flat TypedArray build byte-length & zero-0xFF completeness",
           "status": "pass",
-          "detail": "init=488.41ms, bytes=5815005/5815005, unvisited=0"
+          "detail": "init=573.58ms, bytes=5815005/5815005, unvisited=0"
         },
         {
           "id": "kociemba-100-random-verification",
@@ -164,13 +164,13 @@
           "id": "kociemba-htm-bounds",
           "name": "Solution move counts within HTM upper bound (<= 22)",
           "status": "pass",
-          "detail": "min=17, avg=20.06, max=22 HTM (limit <= 22)"
+          "detail": "min=17, avg=20.02, max=22 HTM (limit <= 22)"
         },
         {
           "id": "kociemba-latency-gates",
           "name": "Solve latency gates (p50 <= 80ms, p95 <= 200ms)",
           "status": "pass",
-          "detail": "p50=31.02ms (<= 80ms), p95=80.1ms (<= 200ms), max=102.51ms"
+          "detail": "p50=27.25ms (<= 80ms), p95=80.07ms (<= 200ms), max=80.16ms"
         }
       ]
     },
@@ -179,7 +179,7 @@
       "milestone": "M3",
       "name": "Browser WASM Optimal Solver (cubeopt-wasm) Integrity & Cancel",
       "status": "pass",
-      "duration_ms": 520.11,
+      "duration_ms": 515.07,
       "thresholds": {
         "sha256_assets_verified": true,
         "hard_cancel_latency_ms_max": 100,
@@ -191,13 +191,14 @@
         "sha256_assets_verified": true,
         "sha256_files_verified": 5,
         "wasm_assets_total_bytes": 632591,
+        "wasm_binary_checksum_pins_verified": true,
         "coop_coep_fallback_verified": true,
-        "hard_cancel_latency_ms": 0.42,
+        "hard_cancel_latency_ms": 0.32,
         "hard_cancel_trials": 5,
         "zero_cheat_bridge_verified": true,
         "zero_cheat_bridge_cases": 14,
         "output_parser_verified": true,
-        "output_parser_cases_verified": 11,
+        "output_parser_cases_verified": 14,
         "live_wasm_optimality": "passed",
         "benchmark_scrambles_optimal_in_m5": true
       },
@@ -209,6 +210,12 @@
           "detail": "5/5 assets verified (632591 bytes < 716800), pinned cs0x7f/cubeopt-wasm@1733d1f"
         },
         {
+          "id": "wasm-binary-checksum-pins",
+          "name": "Offline SLEB128 binary checksum pin check in cube48opt3.wasm",
+          "status": "pass",
+          "detail": "Verified i32.const 0x8185c3b4 (SLEB128 b487978c78) at byte offset 26738 in cube48opt3.wasm"
+        },
+        {
           "id": "coop-coep-fallback",
           "name": "COOP/COEP capability guard, RAM tier selection & Fast fallback",
           "status": "pass",
@@ -218,25 +225,25 @@
           "id": "hard-cancel-latency",
           "name": "Hard cancel via worker.terminate() (< 100ms) & lazy respawn",
           "status": "pass",
-          "detail": "5 trials terminated cleanly (max=0.42ms < 100ms), lazy respawn verified"
+          "detail": "5 trials terminated cleanly (max=0.32ms < 100ms), lazy respawn verified"
         },
         {
           "id": "zero-cheat-facelet-bridge",
-          "name": "Zero-Cheat Kociemba -> invert -> solve_scramble bridge & worker stub",
+          "name": "Zero-Cheat Kociemba -> invert -> solve_scramble bridge (cube48opt1 & cube48opt3)",
           "status": "pass",
-          "detail": "4 presets/benchmarks + 10 random states (14 cases) + createOptimalWorkerHandler stub verified"
+          "detail": "14 states + cube48opt1 (cold/warm) + cube48opt3 (hash-table cold, progress, init(-1), warm init(0), corrupt-cache recovery) verified"
         },
         {
           "id": "emscripten-output-parser",
-          "name": "Emscripten cube48opt stdout/stderr line parser across all 6 kinds",
+          "name": "Emscripten cube48opt stdout/stderr line parser across all 7 kinds",
           "status": "pass",
-          "detail": "11 parser cases verified across searching/solution/finished/unsolved/table-status/ignored"
+          "detail": "14 parser cases verified across searching/solution/finished/unsolved/table-progress/table-status/ignored"
         },
         {
           "id": "live-wasm-optimality",
           "name": "Live browser WASM optimality probe (evals/m5-e2e-results.json)",
           "status": "pass",
-          "detail": "Auto-upgraded from M5 browser evidence (3 benchmarks verified optimal)"
+          "detail": "Auto-upgraded from M5 browser evidence (cube48opt1 & cube48opt3 verified, 3 benchmarks optimal)"
         }
       ]
     },
@@ -245,7 +252,7 @@
       "milestone": "M5",
       "name": "Antigravity Browser E2E Visual, WebGL & A11y Scorecard",
       "status": "pass",
-      "duration_ms": 2.05,
+      "duration_ms": 3.16,
       "thresholds": {
         "console_errors": 0,
         "webgl_errors": 0,
@@ -265,9 +272,11 @@
         "zero_native_scrollbars": true,
         "non_overlapping_banners": true,
         "scramble_split_menu_items": 6,
+        "optimal_tiers_verified": 2,
         "optimal_benchmarks_verified": 3,
         "indexeddb_cached_observed": true,
         "browser_cancel_verified": true,
+        "production_subpath_preview_verified": true,
         "screenshots_verified": 4
       },
       "checks": [
@@ -315,9 +324,15 @@
         },
         {
           "id": "e2e-optimal-wasm-benchmarks",
-          "name": "Live Chromium Optimal WASM benchmarks, IDB cache & cancel verification",
+          "name": "Live Chromium dual-tier Optimal WASM benchmarks, IDB cache & cancel verification",
           "status": "pass",
-          "detail": "3/3 optimal benchmarks verified (including Core solution check), IDB cache & cancel verified"
+          "detail": "2/2 tiers (cube48opt1 & cube48opt3), 3/3 optimal benchmarks (Core-verified), IDB cache & cancel verified"
+        },
+        {
+          "id": "e2e-production-subpath-preview",
+          "name": "Production subpath preview (/turn_twenty/), COI & WASM loading verification",
+          "status": "pass",
+          "detail": "base_path=/turn_twenty/, cross_origin_isolated=true, wasm_assets_loaded_under_subpath=true, coi_active=true, console_errors=0"
         },
         {
           "id": "e2e-proof-screenshots",

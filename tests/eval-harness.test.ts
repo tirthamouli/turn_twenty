@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { runM3OptimalWasmEval } from '../evals/m3-solvers.eval';
+import { runM5BrowserE2eEval } from '../evals/m5-browser-e2e.eval';
 import {
   EVAL_SUITES,
   aggregateScorecard,
@@ -740,5 +742,106 @@ describe('eval harness', () => {
     const badFlagResult = runEvalCliSubprocess(['--unknown-flag']);
     expect(badFlagResult.exitCode).toBe(2);
     expect(badFlagResult.stderr.length).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('T6-dual-tier-wasm-and-subpath-preview-gates: enforces cube48opt3 checksum pin, dual-tier bridge/evidence, and subpath preview checks', async () => {
+    // Positive check against the real repo and evals/m5-e2e-results.json
+    const m3Pass = await runM3OptimalWasmEval({ repoRoot: REPO_ROOT });
+    expect(m3Pass.status).toBe('pass');
+    expect(m3Pass.metrics['wasm_binary_checksum_pins_verified']).toBe(true);
+    expect(m3Pass.metrics['zero_cheat_bridge_verified']).toBe(true);
+    expect(m3Pass.metrics['output_parser_cases_verified']).toBe(14);
+    expect(m3Pass.metrics['live_wasm_optimality']).toBe('passed');
+    expect(m3Pass.checks.find((c) => c.id === 'wasm-binary-checksum-pins')?.status).toBe('pass');
+    expect(m3Pass.checks.find((c) => c.id === 'live-wasm-optimality')?.status).toBe('pass');
+
+    const m5Pass = runM5BrowserE2eEval({ repoRoot: REPO_ROOT });
+    expect(m5Pass.status).toBe('pass');
+    expect(m5Pass.metrics['optimal_tiers_verified']).toBe(2);
+    expect(m5Pass.metrics['production_subpath_preview_verified']).toBe(true);
+    expect(m5Pass.checks.find((c) => c.id === 'e2e-production-subpath-preview')?.status).toBe('pass');
+
+    // Negative check: reject cube48opt1-only evidence in BOTH M3 and M5
+    const tempDir = createTempOutDir();
+    const baseEvidence = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, 'evals', 'm5-e2e-results.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    const baseOptimal = (baseEvidence['optimal_wasm'] ?? {}) as Record<string, unknown>;
+    const baseTierResults = (baseOptimal['tier_results'] ?? {}) as Record<string, unknown>;
+
+    const opt1OnlyPath = path.join(tempDir, 'opt1-only.json');
+    fs.writeFileSync(
+      opt1OnlyPath,
+      JSON.stringify({
+        ...baseEvidence,
+        optimal_wasm: {
+          ...baseOptimal,
+          tier: 'cube48opt1',
+          tiers_verified: ['cube48opt1'],
+          tier_results: { cube48opt1: baseTierResults['cube48opt1'] },
+        },
+      }),
+    );
+
+    const m3Opt1Only = await runM3OptimalWasmEval({
+      repoRoot: REPO_ROOT,
+      m5ResultsPath: opt1OnlyPath,
+    });
+    expect(m3Opt1Only.status).toBe('fail');
+    expect(m3Opt1Only.checks.find((c) => c.id === 'live-wasm-optimality')?.status).toBe('fail');
+
+    const m5Opt1Only = runM5BrowserE2eEval({ repoRoot: REPO_ROOT, resultsPath: opt1OnlyPath });
+    expect(m5Opt1Only.status).toBe('fail');
+    expect(m5Opt1Only.checks.find((c) => c.id === 'e2e-optimal-wasm-benchmarks')?.status).toBe('fail');
+
+    // Negative check: reject cube48opt3 missing init_progress_observed
+    const noProgressPath = path.join(tempDir, 'no-progress.json');
+    const opt3Entry = (baseTierResults['cube48opt3'] ?? {}) as Record<string, unknown>;
+    fs.writeFileSync(
+      noProgressPath,
+      JSON.stringify({
+        ...baseEvidence,
+        optimal_wasm: {
+          ...baseOptimal,
+          tier_results: {
+            ...baseTierResults,
+            cube48opt3: { ...opt3Entry, init_progress_observed: false },
+          },
+        },
+      }),
+    );
+    const m3NoProg = await runM3OptimalWasmEval({
+      repoRoot: REPO_ROOT,
+      m5ResultsPath: noProgressPath,
+    });
+    expect(m3NoProg.status).toBe('fail');
+    const m5NoProg = runM5BrowserE2eEval({ repoRoot: REPO_ROOT, resultsPath: noProgressPath });
+    expect(m5NoProg.status).toBe('fail');
+
+    // Negative check: reject invalid production_subpath_preview
+    const badSubpathPath = path.join(tempDir, 'bad-subpath.json');
+    fs.writeFileSync(
+      badSubpathPath,
+      JSON.stringify({
+        ...baseEvidence,
+        production_subpath_preview: {
+          base_path: '/',
+          preview_origin: '',
+          cross_origin_isolated: false,
+          wasm_assets_loaded_under_subpath: false,
+          coi_serviceworker_registered_or_headers_active: false,
+          console_errors: 1,
+        },
+      }),
+    );
+    const m5BadSubpath = runM5BrowserE2eEval({
+      repoRoot: REPO_ROOT,
+      resultsPath: badSubpathPath,
+    });
+    expect(m5BadSubpath.status).toBe('fail');
+    expect(m5BadSubpath.metrics['production_subpath_preview_verified']).toBe(false);
+    expect(m5BadSubpath.checks.find((c) => c.id === 'e2e-production-subpath-preview')?.status).toBe(
+      'fail',
+    );
   }, 30_000);
 });
