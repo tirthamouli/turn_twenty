@@ -33,6 +33,7 @@ Use this skill whenever authoring, testing, or reviewing `src/ui/**`, `src/App.t
    - `Watch`/`Watching` ↔ `Load Path`/`Loaded`; hide vs. show 54-char `URFDLB` FaceletString (`translate="no"`), `IndexedDB Cached`, `Depth`/`Nodes`, `ValidationResult.code`, and WASM tier selector.
 4. **Promoted Stage Action Bar + Collapsible Right Control Studio (`StageActionBar.tsx`, `ControlDock.tsx`):**
    - Bottom-center state-aware stack: Solved elevates `Scramble ▾` to primary (hides solver/playback); Scrambled adds toggle + `Solve Cube`; Solving shows telemetry pill + morphs to `Cancel Search`; Loaded docks cleanly above `SimulationToolbar`.
+   - `StageTelemetryPill` renders incremental `solveProgress.message` + live elapsed seconds during `phase: 'initializing'` (so 27–50s `cube48opt3` first-time table builds show live progress rather than frozen `0.0 s`).
    - Desktop `344px` dock collapses via `›` revealing top-right `Tools` pill; Tablet slide-over; Mobile `< 768px` bottom drawer (`max-height: 76dvh`, `overscroll-behavior: contain`, `env(safe-area-inset-*)`) containing `Reset to Solved`, `ManualTurningPad`, `ComparisonCard`, and `DevDiagnosticsCard`.
 5. **3-Step Coachmark Tour (`OnboardingTour.tsx`):**
    - Persisted via `turn20_tour_done`, auto-shown once, replayable via `?`, dismissible via `Skip`/`×`/`Escape`, suppresses cube keyboard shortcuts while open.
@@ -43,5 +44,9 @@ Use this skill whenever authoring, testing, or reviewing `src/ui/**`, `src/App.t
 
 - **48px Touch Targets:** Direct `min-h-12` (`48px`) on all primary controls; compact pills/chips expose centered `48px × 48px` `::after` hit-target expanders.
 - **Keyboard Guard (`keyboard.ts`):** `WASD+QE` (Plain) / `U/D/L/R/F/B` (Dev), `Space`, `ArrowLeft`/`ArrowRight`, `Escape`. Strictly ignore when `INPUT`/`TEXTAREA`/`SELECT`/`[contenteditable]` is focused, `Ctrl`/`Meta`/`Alt` is held, or Custom Notation modal / Coachmark Tour is open.
+- **Zero-Warning Lint Gate:** `pnpm lint` (`eslint . --max-warnings 0`) must pass with 0 errors and 0 warnings.
 - **Testing:** Use `// @vitest-environment jsdom` for `tests/ui-*.test.tsx` and stub `<CubeViewport>` in `tests/app-integration.test.tsx`. Never mount WebGL `<Canvas>` in `jsdom`.
-- **Phase 5 Browser E2E:** Verify `crossOriginIsolated === true`, `console.error === 0`, `webglcontextlost === 0`, Desktop (`1440×900`) & Mobile (`390×844`), Dark & Light, Plain & Dev, `>= 48px` targets, zero scrollbars on `#move-strip`, non-overlapping banner geometry, and live Optimal WASM optimality proofs.
+- **Phase 5 Browser E2E:**
+  - Verify **both** dev root (`http://localhost:5173/`) **and** production subpath preview (`VITE_BASE_PATH=/turn_twenty/ pnpm build && pnpm preview`), including `coi-serviceworker.js` / COOP+COEP headers and zero failed `/turn_twenty/wasm/cubeopt/*` requests.
+  - Verify `crossOriginIsolated === true`, `console.error === 0`, `webglcontextlost === 0`, Desktop (`1440×900`) & Mobile (`390×844`), Dark & Light, Plain & Dev, `>= 48px` targets, zero scrollbars on `#move-strip`, and non-overlapping banner geometry.
+  - Verify live Chromium Optimal WASM proofs for **every shipped tier**: `cube48opt3` (desktop default: cold build + IndexedDB warm reload + optimal solves) **and** `cube48opt1` (30 MB tier).

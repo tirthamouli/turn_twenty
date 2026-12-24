@@ -54,4 +54,6 @@ Use this skill whenever authoring, testing, or reviewing `src/playback/**`, `src
 ## 5. Viewport & Testing Rules
 
 - `CubeViewport.tsx` exposes camera reset ref, damped `OrbitControls`, `<canvas role="img" aria-label=...>`, and `webglcontextlost` / `webglcontextrestored` listeners.
+- **Fast Refresh Component-Only Export Rule:** `CubeViewport.tsx` exports **only** the `CubeViewport` component and TypeScript-only interfaces (`CubeViewportHandle`, `CubeViewportProps`). Keep non-primitive constants (`DEFAULT_CAMERA_POSITION`, `DEFAULT_CAMERA_TARGET`, etc.) in `src/scene/viewportConfig.ts`, re-exported via `src/scene/index.ts`.
+- **Zero-Warning Lint Gate:** All `src/scene/**` edits must pass `pnpm lint` (`eslint . --max-warnings 0`) with 0 errors and 0 warnings.
 - **Never mount `<Canvas>` in `jsdom`:** test `playback`, `materials`, and `pivotMath` in Vitest `environment: 'node'`; verify live WebGL in Phase 5 Chromium E2E.
