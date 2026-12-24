@@ -1,0 +1,337 @@
+{
+  "schema_version": 1,
+  "project": "turn_twenty",
+  "generated_at": "2026-12-24T20:51:21.703Z",
+  "git_sha": "b2abdc60315f9f77d730dcb7bd779f764a67dcce",
+  "node_version": "v24.15.0",
+  "milestone": "M5",
+  "summary": {
+    "total_suites": 5,
+    "passed": 5,
+    "failed": 0,
+    "pending": 0,
+    "overall_status": "PASS"
+  },
+  "suites": [
+    {
+      "id": "m1-core",
+      "milestone": "M1",
+      "name": "Core Mathematical & Group-Theory Invariants",
+      "status": "pass",
+      "duration_ms": 204.84,
+      "thresholds": {
+        "random_walk_steps": 10000,
+        "parity_error_codes_verified": 8,
+        "facelet_cubie_roundtrips": 1000,
+        "projection_parity_cases": 100
+      },
+      "metrics": {
+        "random_walk_steps": 10000,
+        "parity_error_codes_verified": 8,
+        "facelet_cubie_roundtrips": 1000,
+        "projection_parity_cases": 100,
+        "singmaster_roundtrips": 100,
+        "group_laws_verified": true
+      },
+      "checks": [
+        {
+          "id": "random-walk-10k",
+          "name": "10,000-step random walk legality & exact inverse",
+          "status": "pass",
+          "detail": "10000 valid states and exact inverse return verified"
+        },
+        {
+          "id": "group-laws",
+          "name": "Group laws & classic preset invariants",
+          "status": "pass",
+          "detail": "X^4=I (6 faces), M*M^-1=I (18 moves), (RUR'U')^6=I, (RU)^105=I, and 3 presets verified"
+        },
+        {
+          "id": "facelet-cubie-roundtrips",
+          "name": "1,000 random-state cubie↔facelet bijection roundtrips",
+          "status": "pass",
+          "detail": "1000 exact cubie↔facelet bijections verified"
+        },
+        {
+          "id": "parity-error-codes",
+          "name": "All 8 solvability ValidationErrorCode negative fixtures",
+          "status": "pass",
+          "detail": "8/8 ValidationErrorCode fixtures verified"
+        },
+        {
+          "id": "singmaster-roundtrips",
+          "name": "Singmaster parse/format/invert/normalize & NotationError checks",
+          "status": "pass",
+          "detail": "18 single moves, 100 random sequences (len 1..30), and 3 invalid tokens verified"
+        },
+        {
+          "id": "projection-3d-parity",
+          "name": "100-case 27-cubie 3D projection & 54-sticker parity",
+          "status": "pass",
+          "detail": "100 states verified (27 cubies, exact integer coords, orthogonal SO(3) quats, 54/54 sticker parity)"
+        }
+      ]
+    },
+    {
+      "id": "m2-playback-drift",
+      "milestone": "M2",
+      "name": "3D Pivot Snap-to-Grid & Playback Zero-Drift Stress",
+      "status": "pass",
+      "duration_ms": 161.33,
+      "thresholds": {
+        "consecutive_moves": 500,
+        "deterministic_scrubs": 100,
+        "max_position_drift": 0,
+        "max_quaternion_dot_error": 1e-12
+      },
+      "metrics": {
+        "consecutive_moves": 500,
+        "deterministic_scrubs": 100,
+        "max_position_drift": 0,
+        "max_quaternion_dot_error": 1.1102230246251565e-16,
+        "max_center_normal_error": 0,
+        "max_octahedral_snap_error": 2.220446049250313e-16,
+        "sticker_parity_pass_rate": 1,
+        "speed_curve_verified": true
+      },
+      "checks": [
+        {
+          "id": "consecutive-pivot-moves-500",
+          "name": "500 consecutive pivot moves with zero drift & mid-turn speed changes",
+          "status": "pass",
+          "detail": "500 moves, 10 mid-turn speed changes, maxPosDrift=0, maxQuatDotErr=1.1102230246251565e-16"
+        },
+        {
+          "id": "deterministic-scrubs-100",
+          "name": "100 deterministic random-index scrubs & mid-turn cancellation",
+          "status": "pass",
+          "detail": "100 scrubs (incl. 0, 40, and 25 mid-turn cancellations) verified"
+        },
+        {
+          "id": "speed-and-snap-invariants",
+          "name": "Speed curve, easing, reduced-motion & 24-octahedral snap invariants",
+          "status": "pass",
+          "detail": "6 speed presets, 1.35x double turns, reducedMotion=0ms, and 24x2 octahedral snaps verified"
+        },
+        {
+          "id": "sticker-parity-100pct",
+          "name": "100% 54-sticker 3D-to-URFDLB parity across moves & scrubs",
+          "status": "pass",
+          "detail": "1100/1100 reconstructions exact (expected 1100)"
+        }
+      ]
+    },
+    {
+      "id": "m3-fast-kociemba",
+      "milestone": "M3",
+      "name": "Custom Kociemba Two-Phase Fast Solver (100 Random States)",
+      "status": "pass",
+      "duration_ms": 4609.01,
+      "thresholds": {
+        "sample_size": 100,
+        "pass_rate": 1,
+        "max_htm_moves": 22,
+        "p50_solve_ms_max": 80,
+        "p95_solve_ms_max": 200
+      },
+      "metrics": {
+        "sample_size": 100,
+        "verified_solved": 100,
+        "pass_rate": 1,
+        "table_init_ms": 488.41,
+        "table_total_bytes": 5815005,
+        "min_htm_moves": 17,
+        "avg_htm_moves": 20.06,
+        "max_htm_moves": 22,
+        "p50_solve_ms": 31.02,
+        "p95_solve_ms": 80.1,
+        "max_solve_ms": 102.51
+      },
+      "checks": [
+        {
+          "id": "kociemba-table-init",
+          "name": "Flat TypedArray build byte-length & zero-0xFF completeness",
+          "status": "pass",
+          "detail": "init=488.41ms, bytes=5815005/5815005, unvisited=0"
+        },
+        {
+          "id": "kociemba-100-random-verification",
+          "name": "100/100 history-stripped random-state Core verification",
+          "status": "pass",
+          "detail": "100/100 random states solved and verified via src/core"
+        },
+        {
+          "id": "kociemba-htm-bounds",
+          "name": "Solution move counts within HTM upper bound (<= 22)",
+          "status": "pass",
+          "detail": "min=17, avg=20.06, max=22 HTM (limit <= 22)"
+        },
+        {
+          "id": "kociemba-latency-gates",
+          "name": "Solve latency gates (p50 <= 80ms, p95 <= 200ms)",
+          "status": "pass",
+          "detail": "p50=31.02ms (<= 80ms), p95=80.1ms (<= 200ms), max=102.51ms"
+        }
+      ]
+    },
+    {
+      "id": "m3-optimal-wasm",
+      "milestone": "M3",
+      "name": "Browser WASM Optimal Solver (cubeopt-wasm) Integrity & Cancel",
+      "status": "pass",
+      "duration_ms": 520.11,
+      "thresholds": {
+        "sha256_assets_verified": true,
+        "hard_cancel_latency_ms_max": 100,
+        "coop_coep_fallback_verified": true,
+        "live_wasm_optimality": "verified_in_m5_browser_then_passed",
+        "benchmark_scrambles_optimal_in_m5": true
+      },
+      "metrics": {
+        "sha256_assets_verified": true,
+        "sha256_files_verified": 5,
+        "wasm_assets_total_bytes": 632591,
+        "coop_coep_fallback_verified": true,
+        "hard_cancel_latency_ms": 0.42,
+        "hard_cancel_trials": 5,
+        "zero_cheat_bridge_verified": true,
+        "zero_cheat_bridge_cases": 14,
+        "output_parser_verified": true,
+        "output_parser_cases_verified": 11,
+        "live_wasm_optimality": "passed",
+        "benchmark_scrambles_optimal_in_m5": true
+      },
+      "checks": [
+        {
+          "id": "wasm-sha256-integrity",
+          "name": "Offline SHA-256 & manifest verification of vendored cubeopt-wasm assets",
+          "status": "pass",
+          "detail": "5/5 assets verified (632591 bytes < 716800), pinned cs0x7f/cubeopt-wasm@1733d1f"
+        },
+        {
+          "id": "coop-coep-fallback",
+          "name": "COOP/COEP capability guard, RAM tier selection & Fast fallback",
+          "status": "pass",
+          "detail": "8 capability matrix checks + SolverOrchestrator OPTIMAL_UNSUPPORTED rejection verified"
+        },
+        {
+          "id": "hard-cancel-latency",
+          "name": "Hard cancel via worker.terminate() (< 100ms) & lazy respawn",
+          "status": "pass",
+          "detail": "5 trials terminated cleanly (max=0.42ms < 100ms), lazy respawn verified"
+        },
+        {
+          "id": "zero-cheat-facelet-bridge",
+          "name": "Zero-Cheat Kociemba -> invert -> solve_scramble bridge & worker stub",
+          "status": "pass",
+          "detail": "4 presets/benchmarks + 10 random states (14 cases) + createOptimalWorkerHandler stub verified"
+        },
+        {
+          "id": "emscripten-output-parser",
+          "name": "Emscripten cube48opt stdout/stderr line parser across all 6 kinds",
+          "status": "pass",
+          "detail": "11 parser cases verified across searching/solution/finished/unsolved/table-status/ignored"
+        },
+        {
+          "id": "live-wasm-optimality",
+          "name": "Live browser WASM optimality probe (evals/m5-e2e-results.json)",
+          "status": "pass",
+          "detail": "Auto-upgraded from M5 browser evidence (3 benchmarks verified optimal)"
+        }
+      ]
+    },
+    {
+      "id": "m5-browser-e2e",
+      "milestone": "M5",
+      "name": "Antigravity Browser E2E Visual, WebGL & A11y Scorecard",
+      "status": "pass",
+      "duration_ms": 2.05,
+      "thresholds": {
+        "console_errors": 0,
+        "webgl_errors": 0,
+        "min_touch_target_px": 48,
+        "wcag_aa_contrast_pass": true,
+        "zero_native_scrollbars": true,
+        "non_overlapping_banners": true
+      },
+      "metrics": {
+        "console_errors": 0,
+        "page_errors": 0,
+        "webgl_errors": 0,
+        "cross_origin_isolated": true,
+        "webgl_rendered": true,
+        "min_touch_target_px": 48,
+        "wcag_aa_contrast_pass": true,
+        "zero_native_scrollbars": true,
+        "non_overlapping_banners": true,
+        "scramble_split_menu_items": 6,
+        "optimal_benchmarks_verified": 3,
+        "indexeddb_cached_observed": true,
+        "browser_cancel_verified": true,
+        "screenshots_verified": 4
+      },
+      "checks": [
+        {
+          "id": "e2e-schema-and-host-facts",
+          "name": "Evidence JSON schema_version, timestamp, origin & BROWSER_HOST_FACTS verification",
+          "status": "pass",
+          "detail": "schema_version=1, verified_at=2026-12-24T20:12:30.000Z, origin=http://localhost:5173"
+        },
+        {
+          "id": "e2e-coop-coep-isolation",
+          "name": "Cross-origin isolation, COOP/COEP headers & SharedArrayBuffer",
+          "status": "pass",
+          "detail": "COOP=same-origin, COEP=require-corp, crossOriginIsolated=true, SharedArrayBuffer=true"
+        },
+        {
+          "id": "e2e-zero-runtime-errors",
+          "name": "Zero console, page, and WebGL runtime errors",
+          "status": "pass",
+          "detail": "console_errors=0, page_errors=0, webgl_errors=0"
+        },
+        {
+          "id": "e2e-webgl-canvas",
+          "name": "Live WebGL canvas rendered with positive desktop viewport dimensions",
+          "status": "pass",
+          "detail": "rendered=true, viewport=1440x900"
+        },
+        {
+          "id": "e2e-ux-and-a11y",
+          "name": "All 6 UX upgrades, WCAG AA contrast, 48px targets & zero scrollbars",
+          "status": "pass",
+          "detail": "13/13 UX/a11y flags true, menu_items=6, min_touch_target_px=48"
+        },
+        {
+          "id": "e2e-desktop-geometry",
+          "name": "Desktop (1440x900) non-overlapping banner & action-bar geometry",
+          "status": "pass",
+          "detail": "header_bottom=64 < banner_top=100, action_bottom=740 < toolbar_top=752"
+        },
+        {
+          "id": "e2e-mobile-geometry",
+          "name": "Mobile (390x844) dock-closed, safe-zone & 76dvh drawer geometry",
+          "status": "pass",
+          "detail": "dock_closed=true, header_bottom=120 < banner_top=157.125, drawer=641/646px"
+        },
+        {
+          "id": "e2e-optimal-wasm-benchmarks",
+          "name": "Live Chromium Optimal WASM benchmarks, IDB cache & cancel verification",
+          "status": "pass",
+          "detail": "3/3 optimal benchmarks verified (including Core solution check), IDB cache & cancel verified"
+        },
+        {
+          "id": "e2e-proof-screenshots",
+          "name": "All 4 proof screenshots exist, are non-empty, and pass PNG magic-byte validation",
+          "status": "pass",
+          "detail": "4/4 PNG screenshots verified"
+        }
+      ],
+      "artifacts": [
+        "docs/eval-results/screenshots/desktop-dark-plain.png",
+        "docs/eval-results/screenshots/desktop-light-dev.png",
+        "docs/eval-results/screenshots/comparison-playback.png",
+        "docs/eval-results/screenshots/mobile-dark-drawer.png"
+      ]
+    }
+  ]
+}

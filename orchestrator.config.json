@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "project": "turn_twenty",
+  "state_dir": ".orchestrator",
+  "trailer_prefix": "Turn20",
+  "commit_types": ["feat", "fix", "refactor", "test", "docs", "chore", "perf", "build"],
+  "commit_scopes": [
+    "core",
+    "kociemba",
+    "optimal",
+    "solvers",
+    "playback",
+    "scene",
+    "ui",
+    "evals",
+    "tooling",
+    "docs"
+  ],
+  "project_rules_files": ["AGENTS.md"],
+  "skill_roots": [".agents/skills"],
+  "locked_test_globs": ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
+  "excluded_test_globs": ["tests/**/*.e2e.test.ts"],
+  "commands": {
+    "build": "pnpm run build",
+    "typecheck": "pnpm run typecheck",
+    "lint": "pnpm run lint",
+    "test_json": "CI=true pnpm exec vitest run --reporter=default --reporter=json --outputFile.json={run_dir}/vitest.json"
+  },
+  "check_scripts": [
+    {
+      "name": "layer-boundaries",
+      "command": "node scripts/check-layer-boundaries.mjs",
+      "description": "Enforces the 4-layer DAG and strict headless isolation across src/core, src/solvers, src/playback, src/scene, and src/ui."
+    }
+  ],
+  "path_policies": {
+    "wait": [
+      "src/core/**",
+      "src/solvers/kociemba/{coords,tables,search}.ts",
+      "src/solvers/types.ts"
+    ],
+    "proceed": [
+      "src/solvers/kociemba/{kociemba.worker.ts,adapter.ts}",
+      "src/solvers/optimal/**",
+      "src/solvers/index.ts",
+      "src/playback/**",
+      "src/scene/**",
+      "vite.config.ts",
+      "scripts/**",
+      "evals/**"
+    ],
+    "proceed_economy": [
+      "src/ui/**",
+      "src/App.tsx",
+      "src/index.css",
+      "index.html",
+      "docs/**",
+      "*.md",
+      "tests/**"
+    ]
+  },
+  "review_class": {
+    "critical_review_globs": [
+      "src/core/**",
+      "src/solvers/kociemba/**",
+      "src/solvers/optimal/**",
+      "src/solvers/types.ts",
+      "src/playback/**",
+      "public/wasm/cubeopt/**",
+      "scripts/fetch-cubeopt-wasm.mjs"
+    ],
+    "default": "standard"
+  },
+  "confirm_paths": [
+    "AGENTS.md",
+    ".agents/skills/**",
+    "orchestrator.config.json",
+    "package.json",
+    "pnpm-lock.yaml",
+    "vite.config.ts",
+    "public/wasm/cubeopt/SHA256SUMS.json"
+  ],
+  "light_mode": {
+    "allowed_globs": ["docs/**", "*.md"],
+    "excluded_globs": ["AGENTS.md", ".agents/**"],
+    "max_changed_lines": 50
+  }
+}

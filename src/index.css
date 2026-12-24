@@ -1,0 +1,348 @@
+/* src/index.css — Turn20 Tailwind CSS v4 + Material 3 Expressive Tokens */
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --header-safe-top: 84px;
+  --stage-right-inset: 368px;
+}
+
+@media (max-width: 767px) {
+  :root {
+    --header-safe-top: 128px;
+    --stage-right-inset: 0px;
+  }
+}
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* M3 Expressive Semantic Color Tokens (Default: Light Mode — 35 tokens) */
+  --color-surface: #EEF1F7;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-container-low: #E6EBF4;
+  --color-surface-container: #DFE5F0;
+  --color-surface-container-high: #D5DCEA;
+  --color-surface-container-highest: #CAD3E3;
+
+  --color-on-surface: #161A23;
+  --color-on-surface-variant: #444B5C;
+  --color-outline: #5D667A;
+  --color-outline-variant: #C2CAD9;
+  --color-track-well: #E6EBF4;
+
+  --color-primary: #38509C;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #D8E2FF;
+  --color-on-primary-container: #0E2157;
+
+  --color-secondary: #515A72;
+  --color-on-secondary: #FFFFFF;
+  --color-secondary-container: #D7DFEF;
+  --color-on-secondary-container: #141C31;
+
+  --color-tertiary: #6E4B7A;
+  --color-on-tertiary: #FFFFFF;
+  --color-tertiary-container: #F4D9FA;
+  --color-on-tertiary-container: #290F34;
+
+  --color-error: #B3261E;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FCDAD7;
+  --color-on-error-container: #410E0B;
+
+  --color-warning: #7C5300;
+  --color-on-warning: #FFFFFF;
+  --color-warning-container: #FFE2AA;
+  --color-on-warning-container: #2B1B00;
+
+  --color-success: #146C43;
+  --color-on-success: #FFFFFF;
+  --color-success-container: #C2F2D6;
+  --color-on-success-container: #042916;
+
+  /* Studio-Calibrated WCA Sticker & Cubie Body Swatches */
+  --color-wca-u: #F6F7F9;
+  --color-wca-d: #FFD500;
+  --color-wca-r: #C41E3A;
+  --color-wca-l: #FF5800;
+  --color-wca-f: #009E60;
+  --color-wca-b: #0051BA;
+  --color-cubie-body: #181A1F;
+
+  /* M3 Expressive Shape Scale */
+  --radius-dock: 1.75rem;
+  --radius-toolbar: 1.75rem;
+  --radius-card: 1.25rem;
+  --radius-squircle: 1rem;
+  --radius-connected: 0.875rem;
+  --radius-pill-step: 0.75rem;
+  --radius-split-inner: 0.5rem;
+  --radius-full: 9999px;
+
+  /* M3 Expressive Motion Curves & Animations */
+  --ease-spatial-fast: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spatial-default: cubic-bezier(0.22, 1.24, 0.36, 1);
+  --ease-effects: cubic-bezier(0.2, 0, 0, 1);
+
+  --animate-expressive-spin: m3-spin 2.2s linear infinite;
+  --animate-wavy-progress: m3-wavy-shift 1.4s linear infinite;
+
+  @keyframes m3-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes m3-wavy-shift {
+    from {
+      background-position: 0 0;
+    }
+    to {
+      background-position: 32px 0;
+    }
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-surface: #111318;
+  --color-surface-container-lowest: #0C0E13;
+  --color-surface-container-low: #171A21;
+  --color-surface-container: #1C2029;
+  --color-surface-container-high: #252A36;
+  --color-surface-container-highest: #303646;
+
+  --color-on-surface: #E4E6EE;
+  --color-on-surface-variant: #B8BECB;
+  --color-outline: #8A90A0;
+  --color-outline-variant: #3E4454;
+  --color-track-well: #0C0E13;
+
+  --color-primary: #B4C5FF;
+  --color-on-primary: #13265A;
+  --color-primary-container: #2C3E75;
+  --color-on-primary-container: #DCE4FF;
+
+  --color-secondary: #C2C7DC;
+  --color-on-secondary: #2B3042;
+  --color-secondary-container: #3B4256;
+  --color-on-secondary-container: #DFE3F8;
+
+  --color-tertiary: #DEC0E8;
+  --color-on-tertiary: #40264B;
+  --color-tertiary-container: #573C63;
+  --color-on-tertiary-container: #FAD9FF;
+
+  --color-error: #FFB4AB;
+  --color-on-error: #690005;
+  --color-error-container: #8C1D18;
+  --color-on-error-container: #FFDAD6;
+
+  --color-warning: #F6C873;
+  --color-on-warning: #422C00;
+  --color-warning-container: #5C4008;
+  --color-on-warning-container: #FFE0A8;
+
+  --color-success: #7EDBA8;
+  --color-on-success: #003820;
+  --color-success-container: #0E5132;
+  --color-on-success-container: #B8F5D0;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  #root {
+    min-height: 100%;
+  }
+}
+
+@layer components {
+  /* M3 48px minimum hit-target expander for compact controls */
+  .hit-target-48 {
+    position: relative;
+  }
+
+  .hit-target-48::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    min-width: 48px;
+    min-height: 48px;
+    width: max(100%, 48px);
+    height: max(100%, 48px);
+    transform: translate(-50%, -50%);
+  }
+
+  /* Zero-scrollbar edge-fade move strip */
+  .move-strip {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding-block: 8px;
+  }
+
+  .move-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .move-strip-viewport {
+    position: relative;
+  }
+
+  .move-strip-viewport[data-fade-left="true"] {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 32px, #000 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 32px, #000 100%);
+  }
+
+  .move-strip-viewport[data-fade-right="true"] {
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 32px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 32px), transparent 100%);
+  }
+
+  .move-strip-viewport[data-fade-left="true"][data-fade-right="true"] {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 32px,
+      #000 calc(100% - 32px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 32px,
+      #000 calc(100% - 32px),
+      transparent 100%
+    );
+  }
+
+  .status-banner-wrap {
+    /* Non-overlapping status banner safe zone below header */
+    top: calc(max(16px, env(safe-area-inset-top)) + var(--header-safe-top));
+  }
+
+  .speed-range {
+    /* Accessible 48px hit-target range slider */
+    -webkit-appearance: none;
+    appearance: none;
+    min-height: 48px;
+    background-color: transparent;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .speed-range:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+    border-radius: var(--radius-connected);
+  }
+
+  .speed-range::-webkit-slider-runnable-track {
+    height: 10px;
+    border-radius: var(--radius-full);
+    background-color: var(--color-track-well);
+    border: 1.5px solid var(--color-outline);
+  }
+
+  .speed-range::-moz-range-track {
+    height: 10px;
+    border-radius: var(--radius-full);
+    background-color: var(--color-track-well);
+    border: 1.5px solid var(--color-outline);
+  }
+
+  .speed-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    margin-top: -6.5px;
+    border-radius: var(--radius-full);
+    background-color: var(--color-primary);
+    border: 2px solid var(--color-surface-container);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  }
+
+  .speed-range::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-full);
+    background-color: var(--color-primary);
+    border: 2px solid var(--color-surface-container);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  }
+
+  .speed-range:disabled {
+    cursor: not-allowed;
+  }
+
+  /* Recessed WCAG 1.4.11 track well */
+  .track-well {
+    background-color: var(--color-track-well);
+    border: 1.5px solid var(--color-outline);
+  }
+
+  /* M3 Expressive Split Button halves */
+  .split-btn-left {
+    border-radius: 9999px var(--radius-split-inner) var(--radius-split-inner) 9999px;
+  }
+
+  .split-btn-right {
+    border-radius: var(--radius-split-inner) 9999px 9999px var(--radius-split-inner);
+  }
+
+  /* Recessed animated wavy progress bar */
+  .wavy-progress-bar {
+    position: relative;
+    overflow: hidden;
+    height: 10px;
+    border-radius: var(--radius-full);
+    background-color: var(--color-track-well);
+    border: 1.5px solid var(--color-outline);
+  }
+
+  .wavy-progress-bar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      var(--color-tertiary) 0 8px,
+      transparent 8px 16px
+    );
+    background-size: 32px 32px;
+    animation: var(--animate-wavy-progress);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .wavy-progress-bar::before {
+    animation: none !important;
+  }
+}

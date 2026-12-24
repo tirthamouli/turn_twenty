@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "verified_at": "2026-12-24T20:12:30.000Z",
+  "origin": "http://localhost:5173",
+  "host_facts_verified": {
+    "visited_origins": ["http://localhost:5173"],
+    "blocked_origins": [],
+    "latest_screenshot": "docs/eval-results/screenshots/mobile-dark-drawer.png"
+  },
+  "isolation": {
+    "cross_origin_isolated": true,
+    "coop_header": "same-origin",
+    "coep_header": "require-corp",
+    "shared_array_buffer_operational": true
+  },
+  "errors": {
+    "console_errors": 0,
+    "page_errors": 0,
+    "webgl_errors": 0
+  },
+  "webgl_canvas": {
+    "rendered": true,
+    "desktop_width_px": 1440,
+    "desktop_height_px": 900
+  },
+  "ux_and_a11y": {
+    "tour_auto_opened": true,
+    "tour_step_flow_verified": true,
+    "tour_keyboard_suppressed": true,
+    "tour_replay_and_escape_verified": true,
+    "tour_persisted_across_reload": true,
+    "plain_english_default_verified": true,
+    "dev_mode_toggle_verified": true,
+    "scramble_split_menu_items": 6,
+    "custom_notation_keyboard_guard_verified": true,
+    "comparison_card_verified": true,
+    "playback_and_scrub_verified": true,
+    "zero_native_scrollbars": true,
+    "move_strip_height_px": 48,
+    "min_touch_target_px": 48,
+    "wcag_aa_contrast_pass": true,
+    "non_overlapping_banners": true,
+    "desktop_geometry": {
+      "viewport": "1440x900",
+      "viewport_width_px": 1440,
+      "viewport_height_px": 900,
+      "header_bottom_px": 64,
+      "banner_top_px": 100,
+      "stage_action_bar_bottom_px": 740,
+      "simulation_toolbar_top_px": 752,
+      "simulation_toolbar_bottom_px": 884
+    },
+    "mobile_geometry": {
+      "viewport": "390x844",
+      "dock_closed_on_load": true,
+      "header_bottom_px": 120,
+      "banner_top_px": 157.125,
+      "stage_action_bar_bottom_px": 592,
+      "simulation_toolbar_top_px": 604,
+      "drawer_height_px": 641,
+      "drawer_max_height_px": 646
+    }
+  },
+  "optimal_wasm": {
+    "status": "pass",
+    "tier": "cube48opt1",
+    "cross_origin_isolated": true,
+    "indexeddb_cached_observed": true,
+    "benchmark_scrambles_optimal": true,
+    "browser_cancel_verified": true,
+    "browser_cancel_ui_roundtrip_ms": 335,
+    "benchmarks": [
+      {
+        "name": "sexy_move_4htm",
+        "scramble": "R U R' U'",
+        "expected_exact_htm": 4,
+        "actual_htm": 4,
+        "fast_htm": 10,
+        "solve_time_ms": 495,
+        "solution": "U R U' R'",
+        "verified_solved": true,
+        "is_provably_optimal": true
+      },
+      {
+        "name": "checkerboard_6htm",
+        "scramble": "Checkerboard",
+        "expected_exact_htm": 6,
+        "actual_htm": 6,
+        "fast_htm": 6,
+        "solve_time_ms": 111,
+        "solution": "U2 D2 F2 B2 R2 L2",
+        "verified_solved": true,
+        "is_provably_optimal": true
+      },
+      {
+        "name": "easy_6move_scramble",
+        "scramble": "R U F' L D' B",
+        "expected_max_htm": 6,
+        "actual_htm": 6,
+        "solve_time_ms": 49,
+        "solution": "B' D L' F U' R'",
+        "verified_solved": true,
+        "is_provably_optimal": true
+      }
+    ]
+  },
+  "screenshots": [
+    "docs/eval-results/screenshots/desktop-dark-plain.png",
+    "docs/eval-results/screenshots/desktop-light-dev.png",
+    "docs/eval-results/screenshots/comparison-playback.png",
+    "docs/eval-results/screenshots/mobile-dark-drawer.png"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "repository": "cs0x7f/cubeopt-wasm",
+  "commit": "1733d1f1ca0e7e7d9860d2b70662336ab4e6ff41",
+  "license": "MIT",
+  "sourceBaseUrl": "https://raw.githubusercontent.com/cs0x7f/cubeopt-wasm/1733d1f1ca0e7e7d9860d2b70662336ab4e6ff41",
+  "files": {
+    "cube48opt1.mjs": {
+      "sha256": "04c0e38f79fa64b7517f32a0dfac858e73e3201a84e7f42a0bd1e9a1e5e8c347",
+      "bytes": 183096
+    },
+    "cube48opt1.wasm": {
+      "sha256": "cb538e00a5b5ba7a80fa7008c70077ebd62cae8e78f77a7d445461c6fa0d801c",
+      "bytes": 126954
+    },
+    "cube48opt3.mjs": {
+      "sha256": "78812e7d32dd4fd6b50eb36af244d399d73bf2a726f606413e3c9b5a11127eb8",
+      "bytes": 183096
+    },
+    "cube48opt3.wasm": {
+      "sha256": "9c21eaa5b18e3fbda11a0ad2f1f5ef514db782440fbe33b83857fc086708a247",
+      "bytes": 138377
+    },
+    "LICENSE": {
+      "sha256": "538d9bf2da80dd621830ee6ccb3097bf89ca1e41b8b90391c447a3af06a14147",
+      "bytes": 1068
+    }
+  }
+}
