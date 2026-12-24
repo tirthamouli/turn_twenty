@@ -61,17 +61,17 @@ import type {
 } from '../src/scene/pivotMath';
 import { MAX_FRAME_DELTA_MS, PivotAnimator } from '../src/scene/PivotAnimator';
 import type { PivotAnimatorProps } from '../src/scene/PivotAnimator';
+import { CubeViewport } from '../src/scene/CubeViewport';
+import type { CubeViewportHandle, CubeViewportProps } from '../src/scene/CubeViewport';
 import {
   CAMERA_MAX_DISTANCE,
   CAMERA_MIN_DISTANCE,
-  CubeViewport,
   DEFAULT_CAMERA_FOV,
   DEFAULT_CAMERA_POSITION,
   DEFAULT_CAMERA_TARGET,
   DEFAULT_VIEWPORT_ARIA_LABEL,
   ORBIT_DAMPING_FACTOR,
-} from '../src/scene/CubeViewport';
-import type { CubeViewportHandle, CubeViewportProps } from '../src/scene/CubeViewport';
+} from '../src/scene/viewportConfig';
 import * as sceneBarrel from '../src/scene';
 
 const REACT_MEMO_SYMBOL = Symbol.for('react.memo');

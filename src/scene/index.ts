@@ -102,14 +102,15 @@ export {
 export type { PivotAnimatorProps } from './PivotAnimator';
 export { MAX_FRAME_DELTA_MS, PivotAnimator } from './PivotAnimator';
 
-export type { CubeViewportHandle, CubeViewportProps } from './CubeViewport';
 export {
   CAMERA_MAX_DISTANCE,
   CAMERA_MIN_DISTANCE,
-  CubeViewport,
   DEFAULT_CAMERA_FOV,
   DEFAULT_CAMERA_POSITION,
   DEFAULT_CAMERA_TARGET,
   DEFAULT_VIEWPORT_ARIA_LABEL,
   ORBIT_DAMPING_FACTOR,
-} from './CubeViewport';
+} from './viewportConfig';
+
+export type { CubeViewportHandle, CubeViewportProps } from './CubeViewport';
+export { CubeViewport } from './CubeViewport';

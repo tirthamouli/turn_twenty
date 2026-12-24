@@ -46,7 +46,7 @@ import {
   DEFAULT_CAMERA_POSITION,
   DEFAULT_CAMERA_TARGET,
   ORBIT_DAMPING_FACTOR,
-} from '../src/scene/CubeViewport';
+} from '../src/scene/viewportConfig';
 import { StudioEnvironment } from '../src/scene/StudioEnvironment';
 
 const DRIFT_EPSILON = 1e-12;
