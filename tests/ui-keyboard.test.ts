@@ -1257,9 +1257,14 @@ describe('CSS-01: src/index.css and index.html invariants', () => {
     expect(css).toContain('--ease-spatial-default');
     expect(css).toContain('--ease-effects');
     expect(css).toContain('--animate-expressive-spin');
-    expect(css).toContain('--animate-wavy-progress');
     expect(css).toMatch(/@keyframes\s+m3-spin\b/);
-    expect(css).toMatch(/@keyframes\s+m3-wavy-shift\b/);
+    expect(css).toMatch(/@keyframes\s+m3-wave-phase-det\b/);
+    expect(css).toMatch(/@keyframes\s+m3-wave-phase-indet\b/);
+    expect(css).toMatch(/@keyframes\s+m3-indeterminate-seg1\b/);
+    expect(css).toMatch(/@keyframes\s+m3-indeterminate-seg2\b/);
+    expect(css).toMatch(/@keyframes\s+m3-morph-spin\b/);
+    expect(css).not.toContain('repeating-linear-gradient');
+    expect(css).not.toContain('wavy-progress-bar');
   });
 
   it('defines zero-scrollbar move strip, 48px hit targets, safe-zone banner offsets, and reduced motion rules', () => {
@@ -1295,7 +1300,9 @@ describe('CSS-01: src/index.css and index.html invariants', () => {
     expect(css).toContain('.track-well');
     expect(css).toContain('.split-btn-left');
     expect(css).toContain('.split-btn-right');
-    expect(css).toContain('.wavy-progress-bar');
+    expect(css).toContain('.m3-wave-phase-det');
+    expect(css).toContain('.m3-wave-phase-indet');
+    expect(css).not.toContain('repeating-linear-gradient');
 
     const reducedMotionBlock = extractBraceBlock(
       css,
@@ -1305,6 +1312,9 @@ describe('CSS-01: src/index.css and index.html invariants', () => {
     expect(reducedMotionBlock ?? '').toMatch(/animation-duration\s*:\s*0\.01ms/i);
     expect(reducedMotionBlock ?? '').toMatch(/transition-duration\s*:\s*0\.01ms/i);
     expect(reducedMotionBlock ?? '').toMatch(/scroll-behavior\s*:\s*auto/i);
+    expect(reducedMotionBlock ?? '').toContain('.m3-wave-phase-det');
+    expect(reducedMotionBlock ?? '').toContain('.m3-wave-phase-indet');
+    expect(reducedMotionBlock ?? '').toContain('.m3-morph-spin');
   });
 
   it('configures index.html with COEP-safe Google Fonts, theme-color, viewport-fit=cover, and synchronous anti-FOUC script', () => {

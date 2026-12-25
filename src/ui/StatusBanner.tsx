@@ -42,6 +42,7 @@ interface BannerVisual {
 function getBannerVisual(
   banner: StudioBanner,
   devMode: boolean,
+  onDismiss: () => void,
   onPlaySolve: (() => void) | undefined,
   onReplay: (() => void) | undefined,
   onResetCube: (() => void) | undefined,
@@ -110,17 +111,26 @@ function getBannerVisual(
               {banner.code}
             </code>
           ) : null,
-        cta: (
-          <button
-            type="button"
-            onClick={() => {
-              onResetCube?.();
-            }}
-            className="inline-flex min-h-12 shrink-0 items-center rounded-full bg-error px-4 text-xs font-bold text-on-error transition-opacity duration-150 ease-[var(--ease-effects)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer"
-          >
-            Reset Cube
-          </button>
-        ),
+        cta:
+          banner.isSimulated === true ? (
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="inline-flex min-h-12 shrink-0 items-center rounded-full border-[1.5px] border-outline bg-surface-container px-4 text-xs font-semibold text-on-surface transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer"
+            >
+              Dismiss Test
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onResetCube?.();
+              }}
+              className="inline-flex min-h-12 shrink-0 items-center rounded-full bg-error px-4 text-xs font-bold text-on-error transition-opacity duration-150 ease-[var(--ease-effects)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer"
+            >
+              Reset Cube
+            </button>
+          ),
       };
 
     case 'pattern-loaded':
@@ -177,7 +187,7 @@ export function StatusBanner({
 }: StatusBannerProps): ReactElement {
   const visual =
     banner !== null
-      ? getBannerVisual(banner, devMode, onPlaySolve, onReplay, onResetCube)
+      ? getBannerVisual(banner, devMode, onDismiss, onPlaySolve, onReplay, onResetCube)
       : null;
 
   return (

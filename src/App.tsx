@@ -185,11 +185,13 @@ function StudioShell({ studioOptions }: StudioShellProps): ReactElement {
     const twistedCube = createSolvedCube();
     twistedCube.co[0] = 1;
     const validation = validateAndInspectFacelets(toFacelets(twistedCube));
+    const detail =
+      validation.error ??
+      "This cube layout can't be solved without taking stickers off.";
     setBanner({
       kind: 'validation-error',
-      message:
-        validation.error ??
-        "This cube layout can't be solved without taking stickers off.",
+      isSimulated: true,
+      message: `Simulated validator check: ${detail} (Your current cube was not changed.)`,
       ...(validation.code !== undefined ? { code: validation.code } : {}),
     });
   }, [setBanner, validateAndInspectFacelets]);

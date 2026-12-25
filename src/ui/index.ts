@@ -45,6 +45,12 @@ export type { ScrambleSplitButtonProps } from './ScrambleSplitButton';
 export { CustomNotationDialog } from './CustomNotationDialog';
 export type { CustomNotationDialogProps } from './CustomNotationDialog';
 
+export { M3ExpressiveLoader, M3ExpressiveProgress } from './M3ExpressiveProgress';
+export type {
+  M3ExpressiveLoaderProps,
+  M3ExpressiveProgressProps,
+} from './M3ExpressiveProgress';
+
 export { StageActionBar, StageTelemetryPill } from './StageActionBar';
 export type {
   StageActionBarProps,

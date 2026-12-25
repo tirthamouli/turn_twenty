@@ -66,6 +66,7 @@ export type StudioBanner =
       readonly kind: 'validation-error';
       readonly message: string;
       readonly code?: ValidationErrorCode | NotationErrorCode;
+      readonly isSimulated?: boolean;
     }
   | {
       readonly kind: 'pattern-loaded';

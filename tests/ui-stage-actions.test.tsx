@@ -678,7 +678,13 @@ describe('StageActionBar & StageTelemetryPill', () => {
     expect(pill.getAttribute('role')).toBe('status');
     expect(pill.getAttribute('aria-live')).toBe('polite');
     const progressBar = within(pill).getByRole('progressbar');
-    expect(hasClassToken(progressBar, 'wavy-progress-bar')).toBe(true);
+    expect(progressBar.getAttribute('aria-label')).toBe(
+      'Finding shortest solution… 3.2 s',
+    );
+    expect(progressBar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(progressBar.querySelector('svg')).not.toBeNull();
+    expect(progressBar.querySelector('.m3-wave-phase-indet')).not.toBeNull();
+    expect(pill.querySelector('svg[width="18"][height="18"][aria-hidden="true"]')).not.toBeNull();
 
     expect(pill.textContent).toContain('Finding shortest solution… 3.2 s');
     expect(pill.textContent).not.toMatch(/H48 IDA\*|Phase 1|Phase 2|Depth|Nodes/i);
@@ -847,6 +853,50 @@ describe('StageActionBar & StageTelemetryPill', () => {
       'Optimal · WASM · Initializing H48 tables… (Building table 42%)',
     );
     expect(devPill.textContent).toContain('14.2 s');
+  });
+
+  it('T09c: StageTelemetryPill switches M3ExpressiveProgress from determinate Building table 64% to indeterminate searching', () => {
+    const { rerender } = render(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'initializing',
+          elapsedMs: 12_000,
+          message: 'Building table 64%',
+        }}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+      />,
+    );
+
+    const initBar = within(screen.getByTestId('stage-telemetry-pill')).getByRole(
+      'progressbar',
+    );
+    expect(initBar.getAttribute('aria-valuenow')).toBe('64');
+    expect(initBar.querySelector('.m3-wave-phase-det')).not.toBeNull();
+
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 15,
+          nodesExplored: 1024,
+          elapsedMs: 14_500,
+          message: 'Exploring depth 15…',
+        }}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached
+      />,
+    );
+
+    const searchBar = within(screen.getByTestId('stage-telemetry-pill')).getByRole(
+      'progressbar',
+    );
+    expect(searchBar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(searchBar.querySelector('.m3-wave-phase-indet')).not.toBeNull();
   });
 
   it('T10: State 4 (Solution Loaded) docks above playback bar, offers Re-Solve targeting alternate mode, and disables Optimal Re-Solve when unsupported', () => {

@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { AlertTriangle, Database, RefreshCw, Square, Target, Zap } from 'lucide-react';
 import type { ClassicPresetId, SolveProgress, SolverMode } from '../core';
 import type { OptimalCapabilities } from '../solvers/types';
+import { M3ExpressiveLoader, M3ExpressiveProgress } from './M3ExpressiveProgress';
 import { ScrambleSplitButton } from './ScrambleSplitButton';
 
 export interface StageTelemetryPillProps {
@@ -102,6 +103,23 @@ function getTelemetryHeading(
   return 'Fast · Kociemba · Phase 1 → Phase 2';
 }
 
+const INIT_PERCENT_RE = /(\d+(?:\.\d+)?)%/;
+
+function extractInitProgressFraction(progress: SolveProgress | null): number | undefined {
+  if (progress?.phase !== 'initializing' || progress.message === undefined) {
+    return undefined;
+  }
+  const match = INIT_PERCENT_RE.exec(progress.message);
+  if (match === null || match[1] === undefined) {
+    return undefined;
+  }
+  const parsed = Number.parseFloat(match[1]);
+  if (!Number.isFinite(parsed)) {
+    return undefined;
+  }
+  return Math.min(1, Math.max(0, parsed / 100));
+}
+
 function getOptimalUnsupportedText(capabilities: OptimalCapabilities): string {
   return capabilities.reason === 'CROSS_ORIGIN_ISOLATION_REQUIRED'
     ? 'Requires cross-origin isolation (COOP/COEP headers) for SharedArrayBuffer.'
@@ -173,6 +191,9 @@ export function StageTelemetryPill({
   const isSearching = solveProgress?.phase === 'searching';
   const showDepthStatus =
     devMode && isSearching && solveProgress.message !== undefined;
+  const progressTone: 'primary' | 'tertiary' =
+    activeSolveMode === 'optimal' ? 'tertiary' : 'primary';
+  const initProgressFraction = extractInitProgressFraction(solveProgress);
 
   return (
     <div
@@ -183,14 +204,7 @@ export function StageTelemetryPill({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-2">
-          {devMode && isSearching ? (
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 shrink-0 rounded-full motion-safe:animate-pulse ${
-                activeSolveMode === 'optimal' ? 'bg-tertiary' : 'bg-primary'
-              }`}
-            />
-          ) : null}
+          <M3ExpressiveLoader tone={progressTone} />
           <span
             id={phaseHeadingId}
             className="text-sm font-semibold tabular-nums text-on-surface"
@@ -219,10 +233,11 @@ export function StageTelemetryPill({
         </p>
       ) : null}
 
-      <div
-        role="progressbar"
-        aria-labelledby={phaseHeadingId}
-        className="wavy-progress-bar w-full"
+      <M3ExpressiveProgress
+        value={initProgressFraction}
+        tone={progressTone}
+        label={heading}
+        data-testid="telemetry-progress"
       />
 
       {devMode ? (

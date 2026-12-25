@@ -405,6 +405,27 @@ describe('StatusBanner', () => {
     });
     rerender(<StatusBanner {...devNotationHarness.props} />);
     expect(screen.getByTestId('banner-error-code').textContent).toBe('INVALID_MOVE_TOKEN');
+
+    // Simulated validation-error renders non-destructive Dismiss Test instead of Reset Cube.
+    const simulatedBanner: StudioBanner = {
+      kind: 'validation-error',
+      code: 'CORNER_TWIST_PARITY',
+      isSimulated: true,
+      message: 'Simulated validator check: twisted corner. (Your current cube was not changed.)',
+    };
+    const simulatedHarness = createBannerHarness({
+      banner: simulatedBanner,
+      devMode: true,
+    });
+    rerender(<StatusBanner {...simulatedHarness.props} />);
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.getByTestId('banner-error-code').textContent).toBe('CORNER_TWIST_PARITY');
+    expect(screen.queryByRole('button', { name: 'Reset Cube' })).toBeNull();
+    const dismissTestBtn = screen.getByRole('button', { name: 'Dismiss Test' });
+    expect(hasClassToken(dismissTestBtn, 'min-h-12')).toBe(true);
+    fireEvent.click(dismissTestBtn);
+    expect(simulatedHarness.onDismiss).toHaveBeenCalledTimes(1);
+    expect(simulatedHarness.onResetCube).not.toHaveBeenCalled();
   });
 
   it('T11: renders pattern-loaded toast without action CTAs and with dismiss button', () => {

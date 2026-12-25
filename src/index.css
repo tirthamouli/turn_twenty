@@ -89,7 +89,6 @@
   --ease-effects: cubic-bezier(0.2, 0, 0, 1);
 
   --animate-expressive-spin: m3-spin 2.2s linear infinite;
-  --animate-wavy-progress: m3-wavy-shift 1.4s linear infinite;
 
   @keyframes m3-spin {
     to {
@@ -97,12 +96,66 @@
     }
   }
 
-  @keyframes m3-wavy-shift {
+  @keyframes m3-wave-phase-det {
     from {
-      background-position: 0 0;
+      transform: translate3d(0, 0, 0);
     }
     to {
-      background-position: 32px 0;
+      transform: translate3d(-32px, 0, 0);
+    }
+  }
+
+  @keyframes m3-wave-phase-indet {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(-28px, 0, 0);
+    }
+  }
+
+  @keyframes m3-indeterminate-seg1 {
+    0% {
+      transform: translateX(-5%) scaleX(0.01);
+      animation-timing-function: cubic-bezier(0.05, 0, 0.133333, 0.06);
+    }
+    12.5% {
+      transform: translateX(-5%) scaleX(0.3);
+      animation-timing-function: cubic-bezier(0.208333, 0.82, 0.25, 1);
+    }
+    40% {
+      transform: translateX(35%) scaleX(0.55);
+      animation-timing-function: cubic-bezier(0.3, 0.6, 0.7, 1);
+    }
+    62% {
+      transform: translateX(108%) scaleX(0.15);
+    }
+    100% {
+      transform: translateX(108%) scaleX(0.01);
+    }
+  }
+
+  @keyframes m3-indeterminate-seg2 {
+    0%,
+    50% {
+      transform: translateX(-8%) scaleX(0.01);
+      animation-timing-function: cubic-bezier(0.15, 0, 0.515, 0.955);
+    }
+    72% {
+      transform: translateX(18%) scaleX(0.42);
+      animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
+    96% {
+      transform: translateX(108%) scaleX(0.12);
+    }
+    100% {
+      transform: translateX(108%) scaleX(0.01);
+    }
+  }
+
+  @keyframes m3-morph-spin {
+    to {
+      transform: rotate(360deg);
     }
   }
 }
@@ -308,27 +361,36 @@
     border-radius: var(--radius-split-inner) 9999px 9999px var(--radius-split-inner);
   }
 
-  /* Recessed animated wavy progress bar */
-  .wavy-progress-bar {
-    position: relative;
-    overflow: hidden;
-    height: 10px;
-    border-radius: var(--radius-full);
-    background-color: var(--color-track-well);
-    border: 1.5px solid var(--color-outline);
+  /* Material 3 Expressive wavy progress & morphing loader */
+  .m3-wave-phase-det {
+    animation: m3-wave-phase-det 1.2s linear infinite;
+    will-change: transform;
   }
 
-  .wavy-progress-bar::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image: repeating-linear-gradient(
-      -45deg,
-      var(--color-tertiary) 0 8px,
-      transparent 8px 16px
-    );
-    background-size: 32px 32px;
-    animation: var(--animate-wavy-progress);
+  .m3-wave-phase-indet {
+    animation: m3-wave-phase-indet 1s linear infinite;
+    will-change: transform;
+  }
+
+  .m3-indet-seg1 {
+    transform-box: view-box;
+    transform-origin: 0 7px;
+    animation: m3-indeterminate-seg1 2s linear infinite;
+    will-change: transform;
+  }
+
+  .m3-indet-seg2 {
+    transform-box: view-box;
+    transform-origin: 0 7px;
+    animation: m3-indeterminate-seg2 2s linear infinite;
+    will-change: transform;
+  }
+
+  .m3-morph-spin {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: m3-morph-spin 3.2s linear infinite;
+    will-change: transform;
   }
 }
 
@@ -342,7 +404,12 @@
     scroll-behavior: auto !important;
   }
 
-  .wavy-progress-bar::before {
+  .m3-wave-phase-det,
+  .m3-wave-phase-indet,
+  .m3-indet-seg1,
+  .m3-indet-seg2,
+  .m3-morph-spin {
     animation: none !important;
+    transform: none !important;
   }
 }

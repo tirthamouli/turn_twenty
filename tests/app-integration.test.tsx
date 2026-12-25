@@ -725,8 +725,22 @@ describe('Turn20 Studio App Integration', () => {
     expect(screen.getByRole('button', { name: 'Optimal · WASM ≤20' })).toBeTruthy();
     expect(screen.getByTestId('manual-turning-pad').textContent).toContain('U/D/L/R/F/B');
 
-    // Test Parity Error shows validation-error banner with CORNER_TWIST_PARITY and preserves valid cube state.
-    fireEvent.click(screen.getByTestId('dev-test-parity-error'));
+    // Validator QA <details> starts collapsed; expanding reveals non-destructive Simulate Corner Twist.
+    const validatorDetails = screen.getByTestId('dev-validator-qa');
+    expect(validatorDetails.hasAttribute('open')).toBe(false);
+    const validatorSummary = validatorDetails.querySelector('summary');
+    expect(validatorSummary).not.toBeNull();
+    if (validatorSummary !== null) {
+      fireEvent.click(validatorSummary);
+    }
+    expect(validatorDetails.hasAttribute('open')).toBe(true);
+
+    const simulateBtn = screen.getByTestId('dev-test-parity-error');
+    expect(simulateBtn.textContent).toContain('Simulate Corner Twist');
+    expect(simulateBtn.classList.contains('bg-error-container')).toBe(false);
+
+    // Simulate Corner Twist shows CORNER_TWIST_PARITY alert with Dismiss Test (not Reset Cube) and preserves cube.
+    fireEvent.click(simulateBtn);
     const errorBanner = screen
       .getByTestId('status-banner-zone')
       .querySelector('[data-banner-kind="validation-error"]');
@@ -735,11 +749,12 @@ describe('Turn20 Studio App Integration', () => {
     expect(screen.getByTestId('banner-error-code').textContent.trim()).toBe(
       'CORNER_TWIST_PARITY',
     );
+    expect(screen.queryByRole('button', { name: 'Reset Cube' })).toBeNull();
     expect(controller.getSnapshot().facelets).toBe(checkerboardFacelets);
 
-    // Reset Cube CTA restores solved state and clears error banner.
-    fireEvent.click(screen.getByRole('button', { name: 'Reset Cube' }));
-    expect(controller.getSnapshot().isSolved).toBe(true);
+    // Dismiss Test clears the banner while preserving the Checkerboard state intact.
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Test' }));
+    expect(controller.getSnapshot().facelets).toBe(checkerboardFacelets);
     expect(
       screen
         .getByTestId('status-banner-zone')
@@ -844,6 +859,8 @@ describe('Turn20 Studio App Integration', () => {
       'CustomNotationDialog',
       'StageActionBar',
       'StageTelemetryPill',
+      'M3ExpressiveProgress',
+      'M3ExpressiveLoader',
       'MovePillStrip',
       'SpeedController',
       'SimulationToolbar',

@@ -1,6 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { AlertTriangle, Check, Copy, Database, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Copy,
+  Database,
+  FlaskConical,
+  Sparkles,
+} from 'lucide-react';
 import type { ClassicPresetId, FaceletString } from '../core';
 import type { OptimalCapabilities, WasmTier } from '../solvers/types';
 
@@ -42,6 +50,7 @@ function DevDiagnosticsCardContent({
   onTriggerParityError,
 }: DevDiagnosticsCardContentProps): ReactElement {
   const headingId = useId();
+  const parityHelpId = useId();
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef<boolean>(true);
@@ -222,56 +231,78 @@ function DevDiagnosticsCardContent({
 
       <div className="flex flex-col gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-          State Testers
+          Pattern Presets
         </span>
 
         <div
           role="group"
-          aria-label="Developer state testers"
-          className="flex flex-col gap-2"
+          aria-label="Pattern presets"
+          className="grid grid-cols-2 gap-2"
         >
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              data-testid="dev-demo-superflip"
-              disabled={disabled || onLoadDemoPreset === undefined}
-              onClick={() => {
-                onLoadDemoPreset?.('superflip');
-              }}
-              className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-[var(--radius-connected)] border-[1.5px] border-outline bg-surface-container px-3 text-xs font-semibold text-on-surface transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Superflip</span>
-            </button>
+          <button
+            type="button"
+            data-testid="dev-demo-superflip"
+            disabled={disabled || onLoadDemoPreset === undefined}
+            onClick={() => {
+              onLoadDemoPreset?.('superflip');
+            }}
+            className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-[var(--radius-connected)] border-[1.5px] border-outline bg-surface-container px-3 text-xs font-semibold text-on-surface transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Superflip</span>
+          </button>
 
-            <button
-              type="button"
-              data-testid="dev-demo-checkerboard"
-              disabled={disabled || onLoadDemoPreset === undefined}
-              onClick={() => {
-                onLoadDemoPreset?.('checkerboard');
-              }}
-              className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-[var(--radius-connected)] border-[1.5px] border-outline bg-surface-container px-3 text-xs font-semibold text-on-surface transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Checkerboard</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            data-testid="dev-demo-checkerboard"
+            disabled={disabled || onLoadDemoPreset === undefined}
+            onClick={() => {
+              onLoadDemoPreset?.('checkerboard');
+            }}
+            className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-[var(--radius-connected)] border-[1.5px] border-outline bg-surface-container px-3 text-xs font-semibold text-on-surface transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Checkerboard</span>
+          </button>
+        </div>
+      </div>
+
+      <details
+        data-testid="dev-validator-qa"
+        className="group rounded-[var(--radius-connected)] border-[1.5px] border-outline-variant bg-surface-container-low"
+      >
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 rounded-[var(--radius-connected)] px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+          <span>Validator QA</span>
+          <ChevronDown
+            className="h-4 w-4 shrink-0 transition-transform duration-150 ease-[var(--ease-effects)] group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+
+        <div className="flex flex-col gap-2.5 border-t border-outline-variant px-3 pb-3 pt-2.5">
+          <p
+            id={parityHelpId}
+            className="text-xs leading-relaxed text-on-surface-variant"
+          >
+            Simulates an impossible cube state (one twisted corner) to test the parity validator and alert banner. Your current cube is not modified.
+          </p>
 
           <button
             type="button"
             data-testid="dev-test-parity-error"
+            aria-describedby={parityHelpId}
+            title="Tests the parity validator without changing your cube"
             disabled={disabled || onTriggerParityError === undefined}
             onClick={() => {
               onTriggerParityError?.();
             }}
-            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-connected)] border-[1.5px] border-outline bg-error-container px-3 text-xs font-semibold text-on-error-container transition-opacity duration-150 ease-[var(--ease-effects)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-connected)] border-[1.5px] border-outline bg-surface-container px-3 text-xs font-semibold text-on-surface transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
-            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Test Parity Error</span>
+            <FlaskConical className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Simulate Corner Twist</span>
           </button>
         </div>
-      </div>
+      </details>
     </section>
   );
 }

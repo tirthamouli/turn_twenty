@@ -685,26 +685,48 @@ describe('DevDiagnosticsCard', () => {
       'CROSS_ORIGIN_ISOLATION_REQUIRED',
     );
 
-    // Developer state testers group.
-    const testerGroup = within(card).getByRole('group', {
-      name: 'Developer state testers',
+    // Pattern presets group.
+    const presetGroup = within(card).getByRole('group', {
+      name: 'Pattern presets',
     });
-    const superflipBtn = getButton(within(testerGroup).getByTestId('dev-demo-superflip'));
+    const superflipBtn = getButton(within(presetGroup).getByTestId('dev-demo-superflip'));
     const checkerboardBtn = getButton(
-      within(testerGroup).getByTestId('dev-demo-checkerboard'),
-    );
-    const parityBtn = getButton(
-      within(testerGroup).getByTestId('dev-test-parity-error'),
+      within(presetGroup).getByTestId('dev-demo-checkerboard'),
     );
 
     expect(superflipBtn.classList.contains('min-h-12')).toBe(true);
     expect(checkerboardBtn.classList.contains('min-h-12')).toBe(true);
-    expect(parityBtn.classList.contains('min-h-12')).toBe(true);
 
     fireEvent.click(superflipBtn);
     expect(onLoadDemoPreset).toHaveBeenCalledWith('superflip');
     fireEvent.click(checkerboardBtn);
     expect(onLoadDemoPreset).toHaveBeenCalledWith('checkerboard');
+
+    // Collapsed-by-default Validator QA <details> disclosure.
+    const validatorDetails = within(card).getByTestId('dev-validator-qa');
+    expect(validatorDetails.tagName).toBe('DETAILS');
+    expect(validatorDetails.hasAttribute('open')).toBe(false);
+
+    const summary = validatorDetails.querySelector('summary');
+    expect(summary).not.toBeNull();
+    expect(summary?.textContent).toContain('Validator QA');
+    expect(summary?.classList.contains('min-h-12')).toBe(true);
+    if (summary !== null) {
+      fireEvent.click(summary);
+    }
+    expect(validatorDetails.hasAttribute('open')).toBe(true);
+    expect(validatorDetails.textContent).toContain(
+      'Your current cube is not modified.',
+    );
+
+    const parityBtn = getButton(
+      within(validatorDetails).getByTestId('dev-test-parity-error'),
+    );
+    expect(parityBtn.textContent).toContain('Simulate Corner Twist');
+    expect(parityBtn.classList.contains('min-h-12')).toBe(true);
+    expect(parityBtn.classList.contains('bg-error-container')).toBe(false);
+    expect(parityBtn.classList.contains('bg-surface-container')).toBe(true);
+
     fireEvent.click(parityBtn);
     expect(onTriggerParityError).toHaveBeenCalledTimes(1);
 
