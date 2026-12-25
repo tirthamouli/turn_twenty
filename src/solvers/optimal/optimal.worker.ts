@@ -500,7 +500,6 @@ export function createOptimalWorkerHandler(
         nodesExplored: 0,
         elapsedMs: 0,
       },
-      cachedInIndexedDb: false,
     });
 
     const factory = await loadModuleFactory(tier);
@@ -756,10 +755,34 @@ export function createOptimalWorkerHandler(
       currentPrintHandler = (line: string) => {
         const parsed = parseCube48OptOutputLine(line);
         if (parsed.kind === 'searching') {
+          if (
+            parsed.nodesExplored === undefined &&
+            solveState.lastEmittedActiveDepth === parsed.depth
+          ) {
+            return;
+          }
           if (parsed.nodesExplored !== undefined) {
             solveState.cumulativeNodes += parsed.nodesExplored;
             solveState.completedDepth = parsed.depth;
+            const message =
+              parsed.depth < 20
+                ? `Completed depth ${String(parsed.depth)} · exploring depth ${String(parsed.depth + 1)}…`
+                : `Completed depth ${String(parsed.depth)}…`;
+            postMessage({
+              type: 'progress',
+              requestId: request.requestId,
+              progress: {
+                phase: 'searching',
+                currentDepth: parsed.depth,
+                nodesExplored: solveState.cumulativeNodes,
+                elapsedMs: parsed.elapsedMs ?? Math.max(0, now() - solveStart),
+                message,
+              },
+              cachedInIndexedDb,
+            });
+            return;
           }
+          solveState.lastEmittedActiveDepth = parsed.depth;
           postMessage({
             type: 'progress',
             requestId: request.requestId,
@@ -768,6 +791,10 @@ export function createOptimalWorkerHandler(
               currentDepth: parsed.depth,
               nodesExplored: solveState.cumulativeNodes,
               elapsedMs: parsed.elapsedMs ?? Math.max(0, now() - solveStart),
+              message:
+                solveState.completedDepth !== null
+                  ? `Completed depth ${String(solveState.completedDepth)} · exploring depth ${String(parsed.depth)}…`
+                  : `Exploring depth ${String(parsed.depth)}…`,
             },
             cachedInIndexedDb,
           });

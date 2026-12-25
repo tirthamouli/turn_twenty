@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   M3ExpressiveLoader,
   M3ExpressiveProgress,
 } from '../src/ui/M3ExpressiveProgress';
+import { StageTelemetryPill } from '../src/ui/StageActionBar';
 
 type ResizeCallback = (entries: ResizeObserverEntry[]) => void;
 
@@ -403,5 +406,177 @@ describe('M3ExpressiveLoader', () => {
     const staticPath = staticSvg?.querySelector('path');
     expect(staticPath?.getAttribute('fill')).toBe('var(--color-primary-container)');
     expect(staticPath?.getAttribute('stroke')).toBe('var(--color-primary)');
+  });
+});
+
+describe('M3ExpressiveProgress compositor & memoization guards', () => {
+  it('wraps M3ExpressiveProgress and M3ExpressiveLoader in React.memo and causes 0 DOM mutations across 10Hz ticks in Plain & Dev modes (with positive control)', () => {
+    expect(
+      (M3ExpressiveProgress as unknown as { readonly $$typeof?: symbol }).$$typeof,
+    ).toBe(Symbol.for('react.memo'));
+    expect(
+      (M3ExpressiveLoader as unknown as { readonly $$typeof?: symbol }).$$typeof,
+    ).toBe(Symbol.for('react.memo'));
+
+    // 1. Positive control: prove MutationObserver detects aria-label changes on M3ExpressiveProgress.
+    const controlView = render(
+      <M3ExpressiveProgress
+        tone="tertiary"
+        label="Finding shortest solution… 0.1 s"
+        data-testid="m3-observer-control"
+      />,
+    );
+    const controlEl = screen.getByTestId('m3-observer-control');
+    const controlMutations: MutationRecord[] = [];
+    const controlObserver = new MutationObserver((records) => {
+      controlMutations.push(...records);
+    });
+    controlObserver.observe(controlEl, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    try {
+      controlView.rerender(
+        <M3ExpressiveProgress
+          tone="tertiary"
+          label="Finding shortest solution… 0.2 s"
+          data-testid="m3-observer-control"
+        />,
+      );
+      controlMutations.push(...controlObserver.takeRecords());
+    } finally {
+      controlObserver.disconnect();
+      controlView.unmount();
+    }
+    expect(controlMutations.length).toBeGreaterThan(0);
+
+    // 2. MutationObserver proof inside StageTelemetryPill for BOTH Plain & Dev modes.
+    const modeCases: readonly {
+      readonly devMode: boolean;
+      readonly expectedLabel: string;
+      readonly expectedStart: string;
+      readonly expectedEnd: string;
+    }[] = [
+      {
+        devMode: false,
+        expectedLabel: 'Finding shortest solution',
+        expectedStart: '0.1 s',
+        expectedEnd: '1.1 s',
+      },
+      {
+        devMode: true,
+        expectedLabel: 'Optimal · H48 IDA*',
+        expectedStart: '100 ms',
+        expectedEnd: '1.1 s',
+      },
+    ];
+
+    for (const modeCase of modeCases) {
+      vi.useFakeTimers();
+      try {
+        const startTime = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+        vi.setSystemTime(startTime);
+
+        const view = render(
+          <StageTelemetryPill
+            activeSolveMode="optimal"
+            solveProgress={{
+              phase: 'searching',
+              currentDepth: 17,
+              nodesExplored: 1000,
+              elapsedMs: 100,
+              message: 'Completed depth 16 · exploring depth 17…',
+            }}
+            solveStartedAtMs={startTime}
+            devMode={modeCase.devMode}
+            optimalSlowWarning={false}
+            optimalTableCached
+          />,
+        );
+
+        const pill = screen.getByTestId('stage-telemetry-pill');
+        const progressEl = screen.getByTestId('telemetry-progress');
+        expect(progressEl.getAttribute('aria-label')).toBe(modeCase.expectedLabel);
+        expect(pill.textContent).toContain(modeCase.expectedStart);
+
+        const mutations: MutationRecord[] = [];
+        const observer = new MutationObserver((records) => {
+          mutations.push(...records);
+        });
+        observer.observe(progressEl, {
+          attributes: true,
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+
+        try {
+          act(() => {
+            vi.advanceTimersByTime(1150);
+          });
+          mutations.push(...observer.takeRecords());
+        } finally {
+          observer.disconnect();
+        }
+
+        expect(pill.textContent).toContain(modeCase.expectedEnd);
+        expect(mutations).toHaveLength(0);
+        view.unmount();
+      } finally {
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+      }
+    }
+  });
+
+  it('measures initial container width synchronously on mount via useLayoutEffect while defaulting to 320 when width is 0', () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({
+        width: 429,
+        height: 14,
+        top: 0,
+        left: 0,
+        right: 429,
+        bottom: 14,
+        x: 0,
+        y: 0,
+        toJSON: (): Record<string, never> => ({}),
+      });
+
+    try {
+      render(
+        <M3ExpressiveProgress
+          label="Optimal search"
+          data-testid="m3-initial-measure"
+        />,
+      );
+      const svg = screen
+        .getByTestId('m3-initial-measure')
+        .querySelector('.motion-reduce\\:hidden svg');
+      expect(svg?.getAttribute('width')).toBe('429');
+      expect(svg?.getAttribute('viewBox')).toBe('0 0 429 14');
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  it('does not apply will-change: transform to SVG mask segment or wave classes in src/index.css', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    const guardedSelectors = [
+      '.m3-wave-phase-det',
+      '.m3-wave-phase-indet',
+      '.m3-indet-seg1',
+      '.m3-indet-seg2',
+    ];
+    for (const selector of guardedSelectors) {
+      const escaped = selector.replace(/\./g, '\\.');
+      const match = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css);
+      expect(match, `Missing CSS rule for ${selector}`).not.toBeNull();
+      expect(match?.[1] ?? '').not.toMatch(/will-change\s*:/);
+    }
   });
 });

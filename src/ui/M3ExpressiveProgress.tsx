@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 
 export interface M3ExpressiveProgressProps {
@@ -164,7 +164,7 @@ function renderStaticIndeterminateSvg(
   );
 }
 
-export function M3ExpressiveProgress({
+export const M3ExpressiveProgress = memo(function M3ExpressiveProgress({
   value,
   tone = 'tertiary',
   label,
@@ -180,6 +180,17 @@ export function M3ExpressiveProgress({
   const activeClipId = `${safeId}-active-clip`;
   const trackMaskId = `${safeId}-track-mask`;
   const waveMaskId = `${safeId}-wave-mask`;
+
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (element === null) {
+      return;
+    }
+    const measured = Math.round(element.getBoundingClientRect().width);
+    if (measured > 0) {
+      setSvgWidth((prev) => (prev === measured ? prev : measured));
+    }
+  }, []);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -214,22 +225,30 @@ export function M3ExpressiveProgress({
       : clamped > 0.97
         ? BASE_AMPLITUDE * ((1 - clamped) / 0.03)
         : BASE_AMPLITUDE;
-  const detWavePath = isDeterminate
-    ? buildSineWavePath(
-        svgWidth + DET_WAVELENGTH * 2,
-        DET_WAVELENGTH,
-        determinateAmplitude,
-        CENTER_Y,
-      )
-    : '';
-  const indetWavePath = !isDeterminate
-    ? buildSineWavePath(
-        svgWidth + INDET_WAVELENGTH * 2,
-        INDET_WAVELENGTH,
-        BASE_AMPLITUDE,
-        CENTER_Y,
-      )
-    : '';
+  const detWavePath = useMemo(
+    () =>
+      isDeterminate
+        ? buildSineWavePath(
+            svgWidth + DET_WAVELENGTH * 2,
+            DET_WAVELENGTH,
+            determinateAmplitude,
+            CENTER_Y,
+          )
+        : '',
+    [determinateAmplitude, isDeterminate, svgWidth],
+  );
+  const indetWavePath = useMemo(
+    () =>
+      !isDeterminate
+        ? buildSineWavePath(
+            svgWidth + INDET_WAVELENGTH * 2,
+            INDET_WAVELENGTH,
+            BASE_AMPLITUDE,
+            CENTER_Y,
+          )
+        : '',
+    [isDeterminate, svgWidth],
+  );
 
   const animatedSvg = isDeterminate ? (
     <svg
@@ -394,9 +413,9 @@ export function M3ExpressiveProgress({
       )}
     </div>
   );
-}
+});
 
-export function M3ExpressiveLoader({
+export const M3ExpressiveLoader = memo(function M3ExpressiveLoader({
   tone = 'tertiary',
   reducedMotion = false,
   className = '',
@@ -422,4 +441,4 @@ export function M3ExpressiveLoader({
       />
     </svg>
   );
-}
+});

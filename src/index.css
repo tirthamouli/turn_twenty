@@ -390,26 +390,22 @@
   /* Material 3 Expressive wavy progress & morphing loader */
   .m3-wave-phase-det {
     animation: m3-wave-phase-det 1.2s linear infinite;
-    will-change: transform;
   }
 
   .m3-wave-phase-indet {
     animation: m3-wave-phase-indet 1s linear infinite;
-    will-change: transform;
   }
 
   .m3-indet-seg1 {
     transform-box: view-box;
     transform-origin: 0 7px;
     animation: m3-indeterminate-seg1 2s linear infinite;
-    will-change: transform;
   }
 
   .m3-indet-seg2 {
     transform-box: view-box;
     transform-origin: 0 7px;
     animation: m3-indeterminate-seg2 2s linear infinite;
-    will-change: transform;
   }
 
   .m3-morph-spin {

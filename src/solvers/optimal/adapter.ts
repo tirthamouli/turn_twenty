@@ -107,7 +107,7 @@ export class OptimalSolverAdapter implements SolverAdapter {
 
   private initializedTier: WasmTier | null = null;
   private activeTier: WasmTier;
-  private tableCachedInIndexedDb = false;
+  private tableCachedInIndexedDb: boolean | null = null;
   private disposed = false;
   private nextRequestId = 1;
   private pendingInit: PendingInit | null = null;
@@ -133,8 +133,15 @@ export class OptimalSolverAdapter implements SolverAdapter {
     return this.capabilitiesProvider();
   }
 
-  isTableCachedInIndexedDb(): boolean {
+  getTableCacheState(tier?: WasmTier): boolean | null {
+    if (tier !== undefined && this.activeTier !== tier) {
+      return null;
+    }
     return this.tableCachedInIndexedDb;
+  }
+
+  isTableCachedInIndexedDb(): boolean {
+    return this.tableCachedInIndexedDb === true;
   }
 
   getActiveTier(): WasmTier {
@@ -162,7 +169,7 @@ export class OptimalSolverAdapter implements SolverAdapter {
     const targetTier =
       tierOverride ?? this.defaultTierOverride ?? caps.defaultTier;
     if (this.activeTier !== targetTier) {
-      this.tableCachedInIndexedDb = false;
+      this.tableCachedInIndexedDb = null;
     }
     this.activeTier = targetTier;
 
@@ -306,7 +313,7 @@ export class OptimalSolverAdapter implements SolverAdapter {
     const targetTier =
       options.wasmTier ?? this.defaultTierOverride ?? caps.defaultTier;
     if (this.activeTier !== targetTier) {
-      this.tableCachedInIndexedDb = false;
+      this.tableCachedInIndexedDb = null;
     }
     this.activeTier = targetTier;
 

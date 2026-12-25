@@ -103,6 +103,27 @@ function getTelemetryHeading(
   return 'Fast · Kociemba · Phase 1 → Phase 2';
 }
 
+function getTelemetryProgressLabel(
+  activeSolveMode: SolverMode,
+  solveProgress: SolveProgress | null,
+  devMode: boolean,
+): string {
+  if (!devMode) {
+    return activeSolveMode === 'optimal'
+      ? 'Finding shortest solution'
+      : 'Finding quick solution';
+  }
+  if (activeSolveMode === 'optimal') {
+    return solveProgress?.phase === 'initializing'
+      ? 'Optimal · WASM · Initializing H48 tables'
+      : 'Optimal · H48 IDA*';
+  }
+  if (solveProgress?.phase === 'initializing') {
+    return 'Fast · Kociemba · Initializing tables';
+  }
+  return 'Fast · Kociemba';
+}
+
 const INIT_PERCENT_RE = /(\d+(?:\.\d+)?)%/;
 
 function extractInitProgressFraction(progress: SolveProgress | null): number | undefined {
@@ -139,8 +160,9 @@ export function StageTelemetryPill({
   const latestWorkerElapsedRef = useRef<number>(0);
   const [tickState, setTickState] = useState<{
     readonly startedAtMs: number | null;
+    readonly mode: SolverMode;
     readonly elapsedMs: number;
-  }>({ startedAtMs: null, elapsedMs: 0 });
+  }>({ startedAtMs: null, mode: activeSolveMode, elapsedMs: 0 });
 
   useEffect(() => {
     latestWorkerElapsedRef.current = solveProgress?.elapsedMs ?? 0;
@@ -153,6 +175,7 @@ export function StageTelemetryPill({
     const intervalId = window.setInterval(() => {
       setTickState({
         startedAtMs: solveStartedAtMs,
+        mode: activeSolveMode,
         elapsedMs: Math.max(
           latestWorkerElapsedRef.current,
           performance.now() - solveStartedAtMs,
@@ -162,25 +185,118 @@ export function StageTelemetryPill({
     return (): void => {
       window.clearInterval(intervalId);
     };
-  }, [solveStartedAtMs]);
+  }, [solveStartedAtMs, activeSolveMode]);
 
   const activeTickElapsedMs =
-    solveStartedAtMs != null && tickState.startedAtMs === solveStartedAtMs
+    solveStartedAtMs != null &&
+    tickState.startedAtMs === solveStartedAtMs &&
+    tickState.mode === activeSolveMode
       ? tickState.elapsedMs
       : 0;
-  const elapsedMs =
+  const rawElapsedMs =
     solveStartedAtMs != null
       ? Math.max(solveProgress?.elapsedMs ?? 0, activeTickElapsedMs)
       : (solveProgress?.elapsedMs ?? 0);
+
+  const [elapsedHighWater, setElapsedHighWater] = useState<{
+    readonly startedAtMs: number | null;
+    readonly mode: SolverMode;
+    readonly maxElapsedMs: number;
+  }>({
+    startedAtMs: solveStartedAtMs,
+    mode: activeSolveMode,
+    maxElapsedMs: solveStartedAtMs != null ? rawElapsedMs : 0,
+  });
+
+  if (
+    elapsedHighWater.startedAtMs !== solveStartedAtMs ||
+    elapsedHighWater.mode !== activeSolveMode
+  ) {
+    setElapsedHighWater({
+      startedAtMs: solveStartedAtMs,
+      mode: activeSolveMode,
+      maxElapsedMs: solveStartedAtMs != null ? rawElapsedMs : 0,
+    });
+  } else if (
+    solveStartedAtMs != null &&
+    rawElapsedMs > elapsedHighWater.maxElapsedMs
+  ) {
+    setElapsedHighWater({
+      startedAtMs: solveStartedAtMs,
+      mode: activeSolveMode,
+      maxElapsedMs: rawElapsedMs,
+    });
+  }
+
+  const elapsedMs =
+    solveStartedAtMs != null &&
+    elapsedHighWater.startedAtMs === solveStartedAtMs &&
+    elapsedHighWater.mode === activeSolveMode
+      ? Math.max(rawElapsedMs, elapsedHighWater.maxElapsedMs)
+      : rawElapsedMs;
+
+  const isSearching = solveProgress?.phase === 'searching';
+  const incomingSearchingMessage =
+    isSearching &&
+    solveProgress.message !== undefined &&
+    solveProgress.message.trim().length > 0
+      ? solveProgress.message
+      : undefined;
+
+  const [stickyDepthState, setStickyDepthState] = useState<{
+    readonly startedAtMs: number | null;
+    readonly mode: SolverMode;
+    readonly message: string | undefined;
+  }>({
+    startedAtMs: solveStartedAtMs,
+    mode: activeSolveMode,
+    message: incomingSearchingMessage,
+  });
+
+  if (
+    stickyDepthState.startedAtMs !== solveStartedAtMs ||
+    stickyDepthState.mode !== activeSolveMode
+  ) {
+    setStickyDepthState({
+      startedAtMs: solveStartedAtMs,
+      mode: activeSolveMode,
+      message: incomingSearchingMessage,
+    });
+  } else if (!isSearching && stickyDepthState.message !== undefined) {
+    setStickyDepthState({
+      startedAtMs: solveStartedAtMs,
+      mode: activeSolveMode,
+      message: undefined,
+    });
+  } else if (
+    incomingSearchingMessage !== undefined &&
+    stickyDepthState.message !== incomingSearchingMessage
+  ) {
+    setStickyDepthState({
+      startedAtMs: solveStartedAtMs,
+      mode: activeSolveMode,
+      message: incomingSearchingMessage,
+    });
+  }
+
+  const effectiveDepthMessage = isSearching
+    ? (incomingSearchingMessage ??
+      (stickyDepthState.startedAtMs === solveStartedAtMs &&
+      stickyDepthState.mode === activeSolveMode
+        ? stickyDepthState.message
+        : undefined))
+    : undefined;
+
   const heading = getTelemetryHeading(activeSolveMode, solveProgress, devMode, elapsedMs);
+  const progressLabel = getTelemetryProgressLabel(activeSolveMode, solveProgress, devMode);
   const depthText =
     solveProgress?.currentDepth !== undefined
       ? `${String(solveProgress.currentDepth)} / 20`
       : '—';
   const isExploringDeeper =
-    solveProgress?.phase === 'searching' &&
-    solveProgress.message !== undefined &&
-    /exploring depth/i.test(solveProgress.message);
+    isSearching &&
+    effectiveDepthMessage !== undefined &&
+    /exploring depth/i.test(effectiveDepthMessage);
   const nodesText =
     solveProgress?.nodesExplored !== undefined
       ? `${formatNodes(solveProgress.nodesExplored)}${isExploringDeeper ? '+' : ''}`
@@ -188,9 +304,8 @@ export function StageTelemetryPill({
   const elapsedText = formatElapsed(elapsedMs);
   const showIdbCached = devMode && activeSolveMode === 'optimal' && optimalTableCached;
   const showSlowWarning = optimalSlowWarning && activeSolveMode === 'optimal';
-  const isSearching = solveProgress?.phase === 'searching';
   const showDepthStatus =
-    devMode && isSearching && solveProgress.message !== undefined;
+    devMode && isSearching && effectiveDepthMessage !== undefined;
   const progressTone: 'primary' | 'tertiary' =
     activeSolveMode === 'optimal' ? 'tertiary' : 'primary';
   const initProgressFraction = extractInitProgressFraction(solveProgress);
@@ -200,7 +315,7 @@ export function StageTelemetryPill({
       role="status"
       aria-live="polite"
       data-testid="stage-telemetry-pill"
-      className="pointer-events-auto flex w-full max-w-[460px] flex-col gap-2.5 rounded-[var(--radius-card)] border-[1.5px] border-outline bg-surface-container/95 p-3.5 text-on-surface shadow-lg backdrop-blur-md"
+      className="pointer-events-auto flex w-full max-w-[460px] flex-col gap-2.5 rounded-[var(--radius-card)] border-[1.5px] border-outline bg-surface-container isolate [contain:layout_paint] p-3.5 text-on-surface shadow-lg"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-2">
@@ -227,16 +342,16 @@ export function StageTelemetryPill({
       {showDepthStatus ? (
         <p
           data-testid="telemetry-depth-status"
-          className="text-xs font-medium text-on-surface-variant"
+          className="truncate text-xs font-medium text-on-surface-variant"
         >
-          {solveProgress.message}
+          {effectiveDepthMessage}
         </p>
       ) : null}
 
       <M3ExpressiveProgress
         value={initProgressFraction}
         tone={progressTone}
-        label={heading}
+        label={progressLabel}
         data-testid="telemetry-progress"
       />
 

@@ -679,7 +679,7 @@ describe('StageActionBar & StageTelemetryPill', () => {
     expect(pill.getAttribute('aria-live')).toBe('polite');
     const progressBar = within(pill).getByRole('progressbar');
     expect(progressBar.getAttribute('aria-label')).toBe(
-      'Finding shortest solution… 3.2 s',
+      'Finding shortest solution',
     );
     expect(progressBar.hasAttribute('aria-valuenow')).toBe(false);
     expect(progressBar.querySelector('svg')).not.toBeNull();
@@ -1135,5 +1135,238 @@ describe('StageActionBar & StageTelemetryPill', () => {
     expect(screen.getByTestId('stage-telemetry-pill').textContent).not.toMatch(
       /Completed depth|exploring depth|419\.13M/i,
     );
+  });
+
+  it('T14: StageTelemetryPill isolates compositor without backdrop-blur and keeps depth status and + suffix mounted across transient message-less updates', () => {
+    const startTime = 1000;
+    const { rerender } = render(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 18,
+          nodesExplored: 419_134_474,
+          elapsedMs: 4200,
+          message: 'Completed depth 17 · exploring depth 18…',
+        }}
+        solveStartedAtMs={startTime}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached
+      />,
+    );
+
+    const pill = screen.getByTestId('stage-telemetry-pill');
+    const classTokens = Array.from(pill.classList);
+    expect(classTokens.some((tok) => tok.startsWith('backdrop-blur-'))).toBe(false);
+    expect(pill.classList.contains('bg-surface-container')).toBe(true);
+    expect(pill.classList.contains('isolate')).toBe(true);
+    expect(pill.classList.contains('[contain:layout_paint]')).toBe(true);
+
+    const initialStatusNode = screen.getByTestId('telemetry-depth-status');
+    expect(initialStatusNode.classList.contains('truncate')).toBe(true);
+    expect(pill.textContent).toContain('419.13M+');
+
+    // Transient message: undefined update during the same solve must NOT unmount <p> or drop "+".
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 18,
+          nodesExplored: 425_000_000,
+          elapsedMs: 4300,
+        }}
+        solveStartedAtMs={startTime}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached
+      />,
+    );
+    expect(screen.getByTestId('telemetry-depth-status')).toBe(initialStatusNode);
+    expect(initialStatusNode.textContent).toBe('Completed depth 17 · exploring depth 18…');
+    expect(pill.textContent).toContain('425.00M+');
+
+    // Plain Mode still hides telemetry-depth-status even when sticky message exists.
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 18,
+          nodesExplored: 425_000_000,
+          elapsedMs: 4300,
+        }}
+        solveStartedAtMs={startTime}
+        devMode={false}
+        optimalSlowWarning={false}
+        optimalTableCached
+      />,
+    );
+    expect(screen.queryByTestId('telemetry-depth-status')).toBeNull();
+
+    // New solve session clears sticky message cleanly.
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 1,
+          nodesExplored: 18,
+          elapsedMs: 10,
+        }}
+        solveStartedAtMs={startTime + 5000}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached
+      />,
+    );
+    expect(screen.queryByTestId('telemetry-depth-status')).toBeNull();
+  });
+
+  it('T15: StageTelemetryPill keeps ELAPSED strictly monotonic within a solve and resets on new solveStartedAtMs', () => {
+    const startTime = 2000;
+    const { rerender } = render(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 16,
+          nodesExplored: 50_000,
+          elapsedMs: 5400,
+          message: 'Completed depth 15 · exploring depth 16…',
+        }}
+        solveStartedAtMs={startTime}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+      />,
+    );
+
+    expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('5.4 s');
+
+    // Worker briefly emits a lower timestamp — ELAPSED must not step backward.
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 17,
+          nodesExplored: 120_000,
+          elapsedMs: 5200,
+          message: 'Completed depth 16 · exploring depth 17…',
+        }}
+        solveStartedAtMs={startTime}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+      />,
+    );
+    expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('5.4 s');
+
+    // New solve session resets ELAPSED cleanly to 0 ms.
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={null}
+        solveStartedAtMs={startTime + 6000}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+      />,
+    );
+    expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('0 ms');
+  });
+
+  it('T16: StageTelemetryPill resets sticky depth message, + node suffix, and elapsed high-water mark when switching from optimal to fast mode', () => {
+    const startTime = 3000;
+    const { rerender } = render(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 17,
+          nodesExplored: 250_000,
+          elapsedMs: 6400,
+          message: 'Completed depth 16 · exploring depth 17…',
+        }}
+        solveStartedAtMs={startTime}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached
+      />,
+    );
+
+    const pill = screen.getByTestId('stage-telemetry-pill');
+    expect(screen.getByTestId('telemetry-depth-status').textContent).toBe(
+      'Completed depth 16 · exploring depth 17…',
+    );
+    expect(pill.textContent).toContain('250.0k+');
+    expect(pill.textContent).toContain('6.4 s');
+
+    // Switch to fast mode with the SAME solveStartedAtMs — nothing from optimal may leak.
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="fast"
+        solveProgress={{
+          phase: 'searching',
+          subPhase: 'phase1',
+          currentDepth: 5,
+          nodesExplored: 120,
+          elapsedMs: 18,
+        }}
+        solveStartedAtMs={startTime}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached
+      />,
+    );
+
+    expect(screen.queryByTestId('telemetry-depth-status')).toBeNull();
+    expect(pill.textContent).toContain('120');
+    expect(pill.textContent).not.toContain('120+');
+    expect(pill.textContent).toContain('18 ms');
+    expect(pill.textContent).not.toContain('6.4 s');
+
+    // Also verify reset when solveStartedAtMs is null/omitted across mode transition.
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={{
+          phase: 'searching',
+          currentDepth: 15,
+          nodesExplored: 80_000,
+          elapsedMs: 3100,
+          message: 'Completed depth 14 · exploring depth 15…',
+        }}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+      />,
+    );
+    expect(screen.getByTestId('telemetry-depth-status').textContent).toBe(
+      'Completed depth 14 · exploring depth 15…',
+    );
+    expect(pill.textContent).toContain('80.0k+');
+
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="fast"
+        solveProgress={{
+          phase: 'searching',
+          subPhase: 'phase2',
+          currentDepth: 9,
+          nodesExplored: 42,
+          elapsedMs: 12,
+        }}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+      />,
+    );
+    expect(screen.queryByTestId('telemetry-depth-status')).toBeNull();
+    expect(pill.textContent).toContain('42');
+    expect(pill.textContent).not.toContain('42+');
+    expect(pill.textContent).toContain('12 ms');
   });
 });

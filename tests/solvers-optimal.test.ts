@@ -2964,9 +2964,274 @@ describe('Module.stdout live depth tracking, buffer cleanup & nGroup=1 ABI', () 
       signal: opt3Controller.signal,
     });
     expect(orchestrator.isOptimalTableCached()).toBe(false);
+    expect(orchestrator.getOptimalTableCacheState()).toBeNull();
     opt3Controller.abort();
     await expect(opt3Promise).rejects.toThrow();
     expect(orchestrator.isOptimalTableCached()).toBe(false);
+    expect(orchestrator.getOptimalTableCacheState()).toBeNull();
+
+    orchestrator.dispose();
+  });
+
+  it('keeps non-empty searching messages across multi-depth stdout flushes, deduplicates bare lines, and handles depth 20', async () => {
+    const facelets = toFacelets(applyMoves(createSolvedCube(), parseMoves("R U R' U'")));
+    const emitStdoutString = (
+      stdout: ((ch: number | null) => void) | undefined,
+      text: string,
+    ): void => {
+      if (stdout === undefined) {
+        throw new Error('Expected optimal worker to supply Module.stdout');
+      }
+      const bytes = new TextEncoder().encode(text);
+      for (const byte of bytes) {
+        stdout(byte);
+      }
+    };
+
+    const factory: Cube48OptModuleFactory = (options) => {
+      const heap = new Uint8Array(128);
+      const stdout = options?.stdout;
+      const mod: Cube48OptModule = {
+        get HEAPU8(): Uint8Array {
+          return heap;
+        },
+        _get_mem_ptr: () => 0,
+        get_table_name: () => 'h48prun01.dat',
+        get_table_size: () => 64,
+        init(mode: number): number {
+          if (mode === 1) {
+            heap.set(new Uint8Array(64).fill(3), 0);
+            emitStdoutString(
+              stdout,
+              'Avg: 9.605, 117567450 entry, checksum=0x780e1cba ok\n',
+            );
+          }
+          return 0;
+        },
+        solve_scramble(scramble: string): string {
+          emitStdoutString(stdout, '\rsearching depth 17...\r');
+          // Duplicate bare line without node(s) should be ignored completely.
+          emitStdoutString(stdout, 'searching depth 17...\n');
+          emitStdoutString(
+            stdout,
+            '\rsearching depth 17...1000/10 node(s), tt=100.0 ms\n',
+          );
+          emitStdoutString(stdout, '\rsearching depth 18...\r');
+          emitStdoutString(
+            stdout,
+            'searching depth 18...2500/20 node(s), tt=250.0 ms\n',
+          );
+          emitStdoutString(
+            stdout,
+            'searching depth 19...5000/30 node(s), tt=500.0 ms\n',
+          );
+          emitStdoutString(
+            stdout,
+            'searching depth 20...9000/40 node(s), tt=900.0 ms\n',
+          );
+          const solutionStr = formatMoves(invertMoves(parseMoves(scramble)));
+          emitStdoutString(stdout, `Solution found!: ${solutionStr}\n`);
+          return solutionStr;
+        },
+      };
+      return Promise.resolve(mod);
+    };
+
+    const posted: OptimalWorkerResponse[] = [];
+    const handler = createOptimalWorkerHandler(
+      (msg) => {
+        posted.push(msg);
+      },
+      {
+        loadModuleFactory: () => Promise.resolve(factory),
+        tableCache: createIndexedDbTableCache({ indexedDB: null }),
+        getOrigin: () => 'https://turn20.local',
+        hardwareConcurrency: 4,
+      },
+    );
+
+    await handler({
+      type: 'solve',
+      requestId: 1,
+      facelets,
+      tier: 'cube48opt1',
+    });
+
+    const searchingEvents = posted.filter(
+      (m): m is Extract<OptimalWorkerResponse, { readonly type: 'progress' }> =>
+        m.type === 'progress' && m.progress.phase === 'searching',
+    );
+    expect(searchingEvents.length).toBeGreaterThanOrEqual(5);
+    for (const evt of searchingEvents) {
+      expect(typeof evt.progress.message).toBe('string');
+      expect((evt.progress.message ?? '').trim().length).toBeGreaterThan(0);
+    }
+
+    // Bare duplicate "searching depth 17..." must not emit a second Exploring depth 17 event.
+    const bareDepth17Events = searchingEvents.filter(
+      (evt) => evt.progress.message === 'Exploring depth 17…',
+    );
+    expect(bareDepth17Events).toHaveLength(1);
+
+    // Completed depths < 20 preserve "exploring depth D+1…" continuity; depth 20 ends cleanly.
+    expect(
+      searchingEvents.find((evt) => evt.progress.currentDepth === 17 && evt.progress.nodesExplored === 1000)
+        ?.progress.message,
+    ).toBe('Completed depth 17 · exploring depth 18…');
+    expect(
+      searchingEvents.find((evt) => evt.progress.currentDepth === 18 && evt.progress.nodesExplored === 3500)
+        ?.progress.message,
+    ).toBe('Completed depth 18 · exploring depth 19…');
+    expect(
+      searchingEvents.find((evt) => evt.progress.currentDepth === 20 && evt.progress.nodesExplored === 17500)
+        ?.progress.message,
+    ).toBe('Completed depth 20…');
+  });
+
+  it('omits cachedInIndexedDb on pre-probe initializing message and keeps adapter cache state null until worker reports', async () => {
+    const facelets = toFacelets(applyMoves(createSolvedCube(), parseMoves("R U R' U'")));
+    const expectedTable = new Uint8Array(64).fill(11);
+    const idb = createFakeIdbHarness();
+    const cache = createIndexedDbTableCache({ indexedDB: idb.indexedDB, chunkBytes: 32 });
+    const seedOk = await cache.persistFrom('h48prun01.dat', expectedTable, 0, 64);
+    expect(seedOk).toBe(true);
+
+    let hasResolved = false;
+    const observedBeforeProbe: (boolean | undefined)[] = [];
+    const trackedCache: TableCache = {
+      async has(tableName, expectedByteLength) {
+        const res = await cache.has(tableName, expectedByteLength);
+        hasResolved = true;
+        return res;
+      },
+      restoreInto: (tableName, expectedByteLength, target, byteOffset) =>
+        cache.restoreInto(tableName, expectedByteLength, target, byteOffset),
+      persistFrom: (tableName, source, byteOffset, byteLength) =>
+        cache.persistFrom(tableName, source, byteOffset, byteLength),
+      delete: (tableName, byteLength) => cache.delete(tableName, byteLength),
+    };
+
+    const factory: Cube48OptModuleFactory = (options) => {
+      const heap = new Uint8Array(128);
+      const stdout = options?.stdout;
+      const emitLine = (text: string): void => {
+        if (stdout === undefined) {
+          return;
+        }
+        for (const byte of new TextEncoder().encode(text)) {
+          stdout(byte);
+        }
+      };
+      return Promise.resolve({
+        get HEAPU8(): Uint8Array {
+          return heap;
+        },
+        _get_mem_ptr: () => 0,
+        get_table_name: () => 'h48prun01.dat',
+        get_table_size: () => 64,
+        init(mode: number): number {
+          if (mode === 0) {
+            emitLine('Avg: 9.605, 117567450 entry, checksum=0x780e1cba ok\n');
+          }
+          return 0;
+        },
+        solve_scramble(scramble: string): string {
+          const solutionStr = formatMoves(invertMoves(parseMoves(scramble)));
+          emitLine(`Solution found!: ${solutionStr}\n`);
+          return solutionStr;
+        },
+      });
+    };
+
+    const posted: OptimalWorkerResponse[] = [];
+    const handler = createOptimalWorkerHandler(
+      (msg) => {
+        if (!hasResolved && msg.type === 'progress') {
+          observedBeforeProbe.push(msg.cachedInIndexedDb);
+        }
+        posted.push(msg);
+      },
+      {
+        loadModuleFactory: () => Promise.resolve(factory),
+        tableCache: trackedCache,
+        getOrigin: () => 'https://turn20.local',
+        hardwareConcurrency: 4,
+      },
+    );
+
+    await handler({
+      type: 'solve',
+      requestId: 1,
+      facelets,
+      tier: 'cube48opt1',
+    });
+
+    expect(observedBeforeProbe).toEqual([undefined]);
+    const readyMsg = posted.find(
+      (m): m is Extract<OptimalWorkerResponse, { readonly type: 'ready' }> =>
+        m.type === 'ready',
+    );
+    expect(readyMsg).toBeUndefined(); // solve path goes straight to progress(done) + result
+    const resultMsg = posted.find(
+      (m): m is Extract<OptimalWorkerResponse, { readonly type: 'result' }> =>
+        m.type === 'result',
+    );
+    expect(resultMsg?.cachedInIndexedDb).toBe(true);
+
+    // Verify adapter & orchestrator report null until worker sends an explicit boolean.
+    const workers: MockOptimalWorker[] = [];
+    const adapter = new OptimalSolverAdapter({
+      capabilities: makeSupportedCaps({ defaultTier: 'cube48opt1' }),
+      createWorker: () => {
+        const w = new MockOptimalWorker((req, selfWorker) => {
+          if (req.type === 'init') {
+            queueMicrotask(() => {
+              selfWorker.emitMessage({
+                type: 'progress',
+                requestId: req.requestId,
+                progress: {
+                  phase: 'initializing',
+                  currentDepth: 0,
+                  nodesExplored: 0,
+                  elapsedMs: 0,
+                },
+              });
+            });
+          }
+        });
+        workers.push(w);
+        return w;
+      },
+    });
+    const orchestrator = new SolverOrchestrator({
+      optimalAdapter: adapter,
+      capabilities: makeSupportedCaps({ defaultTier: 'cube48opt1' }),
+    });
+
+    expect(adapter.getTableCacheState()).toBeNull();
+    expect(orchestrator.getOptimalTableCacheState()).toBeNull();
+
+    const initPromise = orchestrator.init('optimal');
+    await flushMicrotasks(6);
+    expect(adapter.getTableCacheState()).toBeNull();
+    expect(orchestrator.getOptimalTableCacheState()).toBeNull();
+    expect(orchestrator.isOptimalTableCached()).toBe(false);
+
+    workers[0]?.emitMessage({
+      type: 'ready',
+      requestId: 1,
+      tier: 'cube48opt1',
+      cachedInIndexedDb: true,
+      initTimeMs: 4,
+    });
+    await initPromise;
+    expect(adapter.getTableCacheState()).toBe(true);
+    expect(adapter.getTableCacheState('cube48opt1')).toBe(true);
+    expect(adapter.getTableCacheState('cube48opt3')).toBeNull();
+    expect(orchestrator.getOptimalTableCacheState()).toBe(true);
+    expect(orchestrator.getOptimalTableCacheState('cube48opt1')).toBe(true);
+    expect(orchestrator.getOptimalTableCacheState('cube48opt3')).toBeNull();
+    expect(orchestrator.isOptimalTableCached()).toBe(true);
 
     orchestrator.dispose();
   });

@@ -17,7 +17,9 @@ import {
   createClassicPresetCube,
   createSolvedCube,
   fromFacelets,
+  invertMoves,
   isSolved,
+  parseMoves,
   SOLVED_FACELETS,
   toFacelets,
 } from '../src/core';
@@ -859,8 +861,6 @@ describe('Turn20 Studio App Integration', () => {
       'CustomNotationDialog',
       'StageActionBar',
       'StageTelemetryPill',
-      'M3ExpressiveProgress',
-      'M3ExpressiveLoader',
       'MovePillStrip',
       'SpeedController',
       'SimulationToolbar',
@@ -876,6 +876,31 @@ describe('Turn20 Studio App Integration', () => {
         typeof Reflect.get(uiBarrel, exportName),
         `Expected src/ui export "${exportName}" to be a function`,
       ).toBe('function');
+    }
+
+    const expectedMemoComponents: readonly string[] = [
+      'M3ExpressiveProgress',
+      'M3ExpressiveLoader',
+    ];
+
+    for (const exportName of expectedMemoComponents) {
+      const exported: unknown = Reflect.get(uiBarrel, exportName);
+      expect(
+        typeof exported === 'object' && exported !== null,
+        `Expected src/ui export "${exportName}" to be a React.memo object`,
+      ).toBe(true);
+      expect(
+        typeof exported === 'object' &&
+          exported !== null &&
+          Reflect.get(exported, '$$typeof') === Symbol.for('react.memo'),
+        `Expected src/ui export "${exportName}" to be wrapped in React.memo`,
+      ).toBe(true);
+      expect(
+        typeof exported === 'object' &&
+          exported !== null &&
+          typeof Reflect.get(exported, 'type') === 'function',
+        `Expected src/ui export "${exportName}".type to be a function`,
+      ).toBe(true);
     }
 
     const expectedObjects: readonly string[] = [
@@ -1058,5 +1083,134 @@ describe('Turn20 Studio App Integration', () => {
     } finally {
       mockIdbState.overrideCapabilities = null;
     }
+  });
+
+  it('T12: keeps optimalTableCached false when switching from a cached Optimal tier to an uncached tier and running a Fast solve', async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, 'true');
+    window.localStorage.setItem(DEV_MODE_STORAGE_KEY, 'true');
+
+    const scrambleMoves = parseMoves(TEST_SCRAMBLE_NOTATION);
+    const solutionMoves = invertMoves(scrambleMoves);
+    const messageListeners = new Set<
+      (event: { readonly data: OptimalWorkerResponse }) => void
+    >();
+    const emitOptimal = (data: OptimalWorkerResponse): void => {
+      for (const listener of messageListeners) {
+        listener({ data });
+      }
+    };
+    const optimalWorker: OptimalWorkerLike = {
+      postMessage(message: OptimalWorkerRequest): void {
+        if (message.type === 'init') {
+          queueMicrotask(() => {
+            emitOptimal({
+              type: 'ready',
+              requestId: message.requestId,
+              tier: message.tier,
+              cachedInIndexedDb: message.tier === 'cube48opt3',
+              initTimeMs: 3,
+            });
+          });
+          return;
+        }
+        queueMicrotask(() => {
+          emitOptimal({
+            type: 'result',
+            requestId: message.requestId,
+            tier: message.tier,
+            cachedInIndexedDb: message.tier === 'cube48opt3',
+            result: {
+              mode: 'optimal',
+              moves: solutionMoves,
+              moveCount: solutionMoves.length,
+              solveTimeMs: 12,
+              isProvablyOptimal: true,
+            },
+          });
+        });
+      },
+      addEventListener(type, listener): void {
+        if (type === 'message') {
+          messageListeners.add(
+            listener as (event: { readonly data: OptimalWorkerResponse }) => void,
+          );
+        }
+      },
+      removeEventListener(type, listener): void {
+        if (type === 'message') {
+          messageListeners.delete(
+            listener as (event: { readonly data: OptimalWorkerResponse }) => void,
+          );
+        }
+      },
+      terminate(): void {
+        messageListeners.clear();
+      },
+    };
+
+    const optimalAdapter = new OptimalSolverAdapter({
+      createWorker: () => optimalWorker,
+      capabilities: { ...SUPPORTED_CAPABILITIES, defaultTier: 'cube48opt3' },
+      defaultTier: 'cube48opt3',
+    });
+    const fastAdapter: SolverAdapter = {
+      mode: 'fast',
+      init: () => Promise.resolve(),
+      solve: () =>
+        Promise.resolve({
+          mode: 'fast',
+          moves: solutionMoves,
+          moveCount: solutionMoves.length,
+          solveTimeMs: 8,
+          isProvablyOptimal: false,
+        }),
+      dispose: () => {
+        // No-op.
+      },
+    };
+    const orchestrator = new SolverOrchestrator({
+      fastAdapter,
+      optimalAdapter,
+      capabilities: { ...SUPPORTED_CAPABILITIES, defaultTier: 'cube48opt3' },
+    });
+    const isCachedSpy = vi.spyOn(orchestrator, 'isOptimalTableCached');
+    const getCacheStateSpy = vi.spyOn(orchestrator, 'getOptimalTableCacheState');
+
+    render(
+      <App
+        studioOptions={{
+          solverOrchestrator: orchestrator,
+          playbackController: new PlaybackController(),
+          rng: createDeterministicRng(),
+        }}
+      />,
+    );
+
+    const dock = screen.getByTestId('control-dock');
+    applyCustomNotationThroughUi(TEST_SCRAMBLE_NOTATION);
+
+    // 1. Complete Optimal solve on cached cube48opt3 -> IndexedDB Cached
+    fireEvent.click(screen.getByRole('button', { name: 'Optimal · WASM ≤20' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Solve Cube' }));
+    await waitFor(() => {
+      expect(within(dock).getByText('IndexedDB Cached')).toBeTruthy();
+    });
+
+    // 2. Switch to uncached cube48opt1; stale cube48opt3 state stays isolated.
+    expect(orchestrator.getOptimalTableCacheState('cube48opt1')).toBeNull();
+    fireEvent.click(screen.getByTestId('wasm-tier-cube48opt1'));
+
+    isCachedSpy.mockClear();
+    getCacheStateSpy.mockClear();
+
+    // 3. Re-solve using Fast mode — must NEVER read or sync optimal table cache state.
+    fireEvent.click(screen.getByRole('button', { name: 'Re-Solve · Fast' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('status-banner-zone').textContent).toContain('Solution ready');
+    });
+    expect(isCachedSpy).not.toHaveBeenCalled();
+    expect(getCacheStateSpy).not.toHaveBeenCalled();
+    expect(orchestrator.getOptimalTableCacheState('cube48opt1')).toBeNull();
+    expect(orchestrator.getOptimalTableCacheState('cube48opt3')).toBe(true);
   });
 });

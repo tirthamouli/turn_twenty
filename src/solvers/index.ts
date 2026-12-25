@@ -157,6 +157,13 @@ export class SolverOrchestrator {
     return this.activeSolve?.mode ?? null;
   }
 
+  getOptimalTableCacheState(tier?: WasmTier): boolean | null {
+    if (this.optimalAdapter instanceof OptimalSolverAdapter) {
+      return this.optimalAdapter.getTableCacheState(tier);
+    }
+    return null;
+  }
+
   isOptimalTableCached(): boolean {
     if (this.optimalAdapter instanceof OptimalSolverAdapter) {
       return this.optimalAdapter.isTableCachedInIndexedDb();

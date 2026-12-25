@@ -367,6 +367,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
   const requestIdRef = useRef<number>(0);
   const isSolvingRef = useRef<boolean>(false);
   const activeSolveModeRef = useRef<SolverMode | null>(null);
+  const wasmTierRef = useRef<WasmTier>(wasmTier);
   const softTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevAtSolutionEndRef = useRef<boolean>(false);
   const prevPlaybackStatusRef = useRef<PlaybackStatus>(
@@ -654,6 +655,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
   );
 
   const setWasmTier = useCallback((tier: WasmTier): void => {
+    wasmTierRef.current = tier;
     setWasmTierState(tier);
   }, []);
 
@@ -672,7 +674,10 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
       const orchestrator = getOrchestrator();
       orchestrator.cancelActiveSolve();
       if (prevActiveMode === 'optimal') {
-        setOptimalTableCached(orchestrator.isOptimalTableCached());
+        const cacheState = orchestrator.getOptimalTableCacheState(wasmTierRef.current);
+        if (cacheState !== null) {
+          setOptimalTableCached(cacheState);
+        }
       }
       setIsSolving(false);
       setSolveStartedAtMs(null);
@@ -861,17 +866,21 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         }, optimalSoftTimeoutMs);
       }
 
+      const solveTier = wasmTier;
       const orchestrator = getOrchestrator();
       try {
         // Strict anti-cheat boundary: pass ONLY the 54-char FaceletString.
         const result = await orchestrator.solve(targetMode, targetFacelets, {
-          ...(targetMode === 'optimal' ? { wasmTier } : {}),
+          ...(targetMode === 'optimal' ? { wasmTier: solveTier } : {}),
           onProgress: (progress) => {
             if (requestIdRef.current !== requestId) {
               return;
             }
-            if (targetMode === 'optimal') {
-              setOptimalTableCached(orchestrator.isOptimalTableCached());
+            if (targetMode === 'optimal' && wasmTierRef.current === solveTier) {
+              const cacheState = orchestrator.getOptimalTableCacheState(solveTier);
+              if (cacheState !== null) {
+                setOptimalTableCached(cacheState);
+              }
             }
             setSolveProgress(progress);
           },
@@ -889,8 +898,11 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         setActiveSolveMode(null);
         setSolveProgress(null);
         setOptimalSlowWarning(false);
-        if (targetMode === 'optimal') {
-          setOptimalTableCached(orchestrator.isOptimalTableCached());
+        if (targetMode === 'optimal' && wasmTierRef.current === solveTier) {
+          const cacheState = orchestrator.getOptimalTableCacheState(solveTier);
+          if (cacheState !== null) {
+            setOptimalTableCached(cacheState);
+          }
         }
 
         const currentSnap = playbackController.getSnapshot();
@@ -907,7 +919,12 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         }
 
         playbackController.loadSolution(result, { autoPlay: false });
-        setOptimalTableCached(orchestrator.isOptimalTableCached());
+        if (targetMode === 'optimal' && wasmTierRef.current === solveTier) {
+          const postLoadCacheState = orchestrator.getOptimalTableCacheState(solveTier);
+          if (postLoadCacheState !== null) {
+            setOptimalTableCached(postLoadCacheState);
+          }
+        }
         setBanner(buildSolutionReadyBanner(result));
         return result;
       } catch (err: unknown) {
@@ -923,8 +940,11 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         setActiveSolveMode(null);
         setSolveProgress(null);
         setOptimalSlowWarning(false);
-        if (targetMode === 'optimal') {
-          setOptimalTableCached(orchestrator.isOptimalTableCached());
+        if (targetMode === 'optimal' && wasmTierRef.current === solveTier) {
+          const cacheState = orchestrator.getOptimalTableCacheState(solveTier);
+          if (cacheState !== null) {
+            setOptimalTableCached(cacheState);
+          }
         }
 
         if (isAbortError(err)) {
