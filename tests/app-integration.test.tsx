@@ -24,13 +24,46 @@ import {
 import type { FaceletString, Move, Rng, SolveResult } from '../src/core';
 import { PlaybackController } from '../src/playback';
 import type { CubeViewportProps } from '../src/scene';
-import { SolverOrchestrator } from '../src/solvers';
+import {
+  CUBE48OPT_PINNED_TABLES,
+  OptimalSolverAdapter,
+  SolverOrchestrator,
+} from '../src/solvers';
+import type { OptimalWorkerLike } from '../src/solvers';
 import type {
   OptimalCapabilities,
+  OptimalWorkerRequest,
+  OptimalWorkerResponse,
   SolveOptions,
   SolverAdapter,
 } from '../src/solvers/types';
 import * as uiBarrel from '../src/ui';
+
+const mockIdbState = vi.hoisted(() => ({
+  hasFn: vi.fn<(tableName: string, byteLength: number) => Promise<boolean>>(() =>
+    Promise.resolve(false),
+  ),
+  overrideCapabilities: null as OptimalCapabilities | null,
+}));
+
+vi.mock('../src/solvers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/solvers')>();
+  return {
+    ...actual,
+    checkOptimalCapabilities: (
+      ...args: Parameters<typeof actual.checkOptimalCapabilities>
+    ) =>
+      mockIdbState.overrideCapabilities ??
+      actual.checkOptimalCapabilities(...args),
+    createIndexedDbTableCache: () => ({
+      has: (tableName: string, byteLength: number) =>
+        mockIdbState.hasFn(tableName, byteLength),
+      restoreInto: () => Promise.resolve(false),
+      persistFrom: () => Promise.resolve(false),
+      delete: () => Promise.resolve(),
+    }),
+  };
+});
 
 const mockSceneState = vi.hoisted(() => ({
   viewportShouldThrow: false,
@@ -851,5 +884,162 @@ describe('Turn20 Studio App Integration', () => {
     expect(Reflect.get(uiBarrel, 'MOVE_STRIP_DRAG_THRESHOLD_PX')).toBe(6);
     expect(Reflect.get(uiBarrel, 'SPEED_SLIDER_STEP')).toBe(0.25);
     expect(Reflect.get(uiBarrel, 'TOUR_STEP_COUNT')).toBe(3);
+  });
+
+  it('T11: syncs optimalTableCached from Not Cached to IndexedDB Cached during onProgress, persists across Cancel Search, and probes IDB on mount/tier switch', async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, 'true');
+    window.localStorage.setItem(DEV_MODE_STORAGE_KEY, 'true');
+
+    // Part A: injected orchestrator with real OptimalSolverAdapter + controlled fake worker.
+    const messageListeners = new Set<
+      (event: { readonly data: OptimalWorkerResponse }) => void
+    >();
+    const emitWorkerMessage = (data: OptimalWorkerResponse): void => {
+      for (const listener of messageListeners) {
+        listener({ data });
+      }
+    };
+    const worker: OptimalWorkerLike = {
+      postMessage(message: OptimalWorkerRequest): void {
+        if (message.type === 'init') {
+          queueMicrotask(() => {
+            emitWorkerMessage({
+              type: 'ready',
+              requestId: message.requestId,
+              tier: message.tier,
+              cachedInIndexedDb: false,
+              initTimeMs: 5,
+            });
+          });
+          return;
+        }
+        queueMicrotask(() => {
+          emitWorkerMessage({
+            type: 'progress',
+            requestId: message.requestId,
+            cachedInIndexedDb: true,
+            progress: {
+              phase: 'searching',
+              currentDepth: 17,
+              nodesExplored: 419_134_474,
+              elapsedMs: 1200,
+              message: 'Completed depth 16 · exploring depth 17…',
+            },
+          });
+        });
+      },
+      addEventListener(
+        type: 'message' | 'error',
+        listener:
+          | ((event: { readonly data: OptimalWorkerResponse }) => void)
+          | ((event: { readonly message?: string; readonly error?: unknown }) => void),
+      ): void {
+        if (type === 'message') {
+          messageListeners.add(
+            listener as (event: { readonly data: OptimalWorkerResponse }) => void,
+          );
+        }
+      },
+      removeEventListener(
+        type: 'message' | 'error',
+        listener:
+          | ((event: { readonly data: OptimalWorkerResponse }) => void)
+          | ((event: { readonly message?: string; readonly error?: unknown }) => void),
+      ): void {
+        if (type === 'message') {
+          messageListeners.delete(
+            listener as (event: { readonly data: OptimalWorkerResponse }) => void,
+          );
+        }
+      },
+      terminate(): void {
+        messageListeners.clear();
+      },
+    };
+
+    const optimalAdapter = new OptimalSolverAdapter({
+      createWorker: () => worker,
+      capabilities: SUPPORTED_CAPABILITIES,
+      defaultTier: 'cube48opt1',
+    });
+    const orchestrator = new SolverOrchestrator({
+      optimalAdapter,
+      capabilities: SUPPORTED_CAPABILITIES,
+    });
+    const controller = new PlaybackController();
+
+    const firstMount = render(
+      <App
+        studioOptions={{
+          solverOrchestrator: orchestrator,
+          playbackController: controller,
+          rng: createDeterministicRng(),
+        }}
+      />,
+    );
+
+    const dock = screen.getByTestId('control-dock');
+    expect(within(dock).getByText('Not Cached')).toBeTruthy();
+
+    applyCustomNotationThroughUi(TEST_SCRAMBLE_NOTATION);
+    fireEvent.click(screen.getByRole('button', { name: 'Optimal · WASM ≤20' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Solve Cube' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('telemetry-idb-cached')).toBeTruthy();
+      expect(within(screen.getByTestId('control-dock')).getByText('IndexedDB Cached')).toBeTruthy();
+    });
+
+    // Cancel mid-search — cache badge must remain IndexedDB Cached.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Search' }));
+    expect(within(screen.getByTestId('control-dock')).getByText('IndexedDB Cached')).toBeTruthy();
+
+    firstMount.unmount();
+
+    // Part B: without injected orchestrator, probes IDB has() on mount and on tier switch.
+    mockIdbState.hasFn.mockReset();
+    mockIdbState.hasFn.mockImplementation((tableName) =>
+      Promise.resolve(tableName === CUBE48OPT_PINNED_TABLES.cube48opt3.tableName),
+    );
+    mockIdbState.overrideCapabilities = SUPPORTED_CAPABILITIES;
+
+    try {
+      render(
+        <App
+          studioOptions={{
+            playbackController: new PlaybackController(),
+            rng: createDeterministicRng(),
+          }}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(mockIdbState.hasFn).toHaveBeenCalledTimes(1);
+      });
+
+      fireEvent.click(screen.getByTestId('wasm-tier-cube48opt3'));
+      await waitFor(() => {
+        expect(mockIdbState.hasFn).toHaveBeenCalledWith(
+          CUBE48OPT_PINNED_TABLES.cube48opt3.tableName,
+          CUBE48OPT_PINNED_TABLES.cube48opt3.byteLength,
+        );
+        expect(
+          within(screen.getByTestId('control-dock')).getByText('IndexedDB Cached'),
+        ).toBeTruthy();
+      });
+
+      fireEvent.click(screen.getByTestId('wasm-tier-cube48opt1'));
+      await waitFor(() => {
+        expect(mockIdbState.hasFn).toHaveBeenCalledWith(
+          CUBE48OPT_PINNED_TABLES.cube48opt1.tableName,
+          CUBE48OPT_PINNED_TABLES.cube48opt1.byteLength,
+        );
+        expect(
+          within(screen.getByTestId('control-dock')).getByText('Not Cached'),
+        ).toBeTruthy();
+      });
+    } finally {
+      mockIdbState.overrideCapabilities = null;
+    }
   });
 });

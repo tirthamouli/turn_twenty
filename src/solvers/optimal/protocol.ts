@@ -10,7 +10,8 @@ import type {
 export const OPTIMAL_WASM_TIERS: readonly WasmTier[] = ['cube48opt1', 'cube48opt3'];
 export const OPTIMAL_DEFAULT_DESKTOP_MEMORY_GB = 8;
 export const OPTIMAL_MIN_THREADS = 1;
-export const OPTIMAL_MAX_THREADS = 8;
+export const OPTIMAL_MAX_THREADS = 16;
+export const OPTIMAL_MOBILE_MAX_THREADS = 4;
 export const CUBE48OPT_INIT_MODE_STATUS = -1;
 export const CUBE48OPT_INIT_MODE_LOAD = 0;
 export const CUBE48OPT_INIT_MODE_FULL = 1;
@@ -61,7 +62,7 @@ export function getPinnedTableExpectedChecksum(
 
 const DEFAULT_HARDWARE_CONCURRENCY = 4;
 
-const SOLUTION_LINE_RE = /^Solution(?:\s+found!?)?\s*:\s*(.*)$/i;
+const SOLUTION_LINE_RE = /\bSolution(?:\s+found!?)?\s*:\s*(.*)$/i;
 const SEARCHING_DEPTH_RE = /searching\s+depth\s+(\d+)/gi;
 const FINISHED_LINE_RE = /Cube\d+\s+finished\s+in\s+(\d+)/i;
 const UNSOLVED_LINE_RE = /Cube\d+\s+unsolved\s+in\s+(\d+)/i;
@@ -81,10 +82,14 @@ export interface Cube48OptModule {
   get_table_name(): string;
   get_table_size(): bigint | number;
   init(mode: number, nThreads: number): number;
+  /**
+   * Solves a scramble string. `nGroup` must evenly divide `nThreads`
+   * (`nThreads % nGroup === 0`); `nGroup = 1` is optimal for single-cube solves.
+   */
   solve_scramble(
     scramble: string,
     nThreads: number,
-    maxSolutions: number,
+    nGroup: number,
     verbose: number,
   ): string;
 }
@@ -93,6 +98,7 @@ export interface Cube48OptModuleOptions {
   readonly locateFile?: (file: string, scriptDirectory?: string) => string;
   readonly print?: (line: string) => void;
   readonly printErr?: (line: string) => void;
+  readonly stdout?: (ch: number | null) => void;
 }
 
 export type Cube48OptModuleFactory = (
@@ -230,13 +236,42 @@ function readDefaultDeviceMemoryGb(): number | undefined {
   return undefined;
 }
 
-function readDefaultIsMobile(): boolean {
+export function readDefaultIsMobile(): boolean {
   const nav = getNavigatorLike();
   const ua = nav?.userAgent;
   if (typeof ua !== 'string') {
     return false;
   }
   return MOBILE_UA_RE.test(ua);
+}
+
+export function selectDefaultOptimalThreadCount(
+  hardwareConcurrency?: number,
+  isMobile?: boolean,
+): number {
+  let hc: number;
+  if (
+    typeof hardwareConcurrency !== 'number' ||
+    !Number.isFinite(hardwareConcurrency)
+  ) {
+    hc = DEFAULT_HARDWARE_CONCURRENCY;
+  } else if (hardwareConcurrency <= 0) {
+    return OPTIMAL_MIN_THREADS;
+  } else {
+    hc = Math.max(OPTIMAL_MIN_THREADS, Math.floor(hardwareConcurrency));
+  }
+
+  if (isMobile === true) {
+    return Math.min(OPTIMAL_MOBILE_MAX_THREADS, Math.max(OPTIMAL_MIN_THREADS, Math.floor(hc / 2)));
+  }
+
+  if (hc <= 2) {
+    return OPTIMAL_MIN_THREADS;
+  }
+  if (hc <= 9) {
+    return hc - 1;
+  }
+  return Math.min(OPTIMAL_MAX_THREADS, hc - 2);
 }
 
 export function selectOptimalThreadCount(

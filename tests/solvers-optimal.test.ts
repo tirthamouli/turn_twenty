@@ -66,10 +66,13 @@ import {
   KociembaSolverAdapter,
   KociembaSolverError,
   makeTableCacheKey,
+  OPTIMAL_MOBILE_MAX_THREADS,
   OPTIMAL_WASM_TIERS,
   OptimalSolverAdapter,
   OptimalSolverError,
   parseCube48OptOutputLine,
+  readDefaultIsMobile,
+  selectDefaultOptimalThreadCount,
   selectDefaultWasmTier,
   selectOptimalThreadCount,
   SolverOrchestrator,
@@ -1128,7 +1131,9 @@ describe('T02: selectDefaultWasmTier, selectOptimalThreadCount & protocol consta
     expect(OPTIMAL_WASM_TIERS).toEqual(['cube48opt1', 'cube48opt3']);
     expect(OPTIMAL_DEFAULT_DESKTOP_MEMORY_GB).toBe(8);
     expect(OPTIMAL_MIN_THREADS).toBe(1);
-    expect(OPTIMAL_MAX_THREADS).toBe(8);
+    expect(OPTIMAL_MAX_THREADS).toBe(16);
+    expect(OPTIMAL_MOBILE_MAX_THREADS).toBe(4);
+    expect(typeof readDefaultIsMobile).toBe('function');
 
     const cause = new Error('underlying');
     const err = new OptimalSolverError('OPTIMAL_UNSUPPORTED', 'Requires COOP/COEP', {
@@ -1179,12 +1184,13 @@ describe('T02: selectDefaultWasmTier, selectOptimalThreadCount & protocol consta
     expect(selectDefaultWasmTier({ hardwareConcurrency: 4, isMobile: false })).toBe('cube48opt1');
   });
 
-  it('clamps selectOptimalThreadCount cleanly to [1, 8]', () => {
+  it('clamps selectOptimalThreadCount cleanly to [1, 16]', () => {
     expect(selectOptimalThreadCount(1)).toBe(1);
     expect(selectOptimalThreadCount(4)).toBe(4);
     expect(selectOptimalThreadCount(8)).toBe(8);
-    expect(selectOptimalThreadCount(16)).toBe(8);
-    expect(selectOptimalThreadCount(128)).toBe(8);
+    expect(selectOptimalThreadCount(12)).toBe(12);
+    expect(selectOptimalThreadCount(16)).toBe(16);
+    expect(selectOptimalThreadCount(128)).toBe(16);
     expect(selectOptimalThreadCount(0)).toBe(1);
     expect(selectOptimalThreadCount(-4)).toBe(1);
 
@@ -1198,6 +1204,40 @@ describe('T02: selectDefaultWasmTier, selectOptimalThreadCount & protocol consta
       expect(Number.isInteger(threads)).toBe(true);
       expect(threads).toBeGreaterThanOrEqual(OPTIMAL_MIN_THREADS);
       expect(threads).toBeLessThanOrEqual(OPTIMAL_MAX_THREADS);
+    }
+  });
+
+  it('computes safe default thread counts across desktop and mobile hardwareConcurrency values', () => {
+    const cases: readonly {
+      readonly hc: number | undefined;
+      readonly desktop: number;
+      readonly mobile: number;
+    }[] = [
+      { hc: undefined, desktop: 3, mobile: 2 },
+      { hc: Number.NaN, desktop: 3, mobile: 2 },
+      { hc: Number.POSITIVE_INFINITY, desktop: 3, mobile: 2 },
+      { hc: -2, desktop: 1, mobile: 1 },
+      { hc: 0, desktop: 1, mobile: 1 },
+      { hc: 1, desktop: 1, mobile: 1 },
+      { hc: 2, desktop: 1, mobile: 1 },
+      { hc: 4, desktop: 3, mobile: 2 },
+      { hc: 8, desktop: 7, mobile: 4 },
+      { hc: 10, desktop: 8, mobile: 4 },
+      { hc: 12, desktop: 10, mobile: 4 },
+      { hc: 16, desktop: 14, mobile: 4 },
+      { hc: 20, desktop: 16, mobile: 4 },
+      { hc: 32, desktop: 16, mobile: 4 },
+    ];
+
+    for (const row of cases) {
+      expect(
+        selectDefaultOptimalThreadCount(row.hc, false),
+        `desktop hc=${String(row.hc)}`,
+      ).toBe(row.desktop);
+      expect(
+        selectDefaultOptimalThreadCount(row.hc, true),
+        `mobile hc=${String(row.hc)}`,
+      ).toBe(row.mobile);
     }
   });
 });
@@ -1683,7 +1723,7 @@ describe('T05: optimal.worker.ts Zero-Cheat FaceletString bridge, URL helpers & 
         searchProgress.some(
           (m) =>
             m.progress.currentDepth === 14 &&
-            m.progress.nodesExplored === 436652,
+            m.progress.nodesExplored === 436665,
         ),
       ).toBe(true);
 
@@ -2548,5 +2588,386 @@ describe('T07: SolverOrchestrator via src/solvers barrel, lazy Optimal & single-
     await expect(orchestrator.init('fast')).rejects.toThrow();
     await expect(orchestrator.solve('fast', checkerboard.facelets)).rejects.toThrow();
     await expect(orchestrator.solve('optimal', checkerboard.facelets)).rejects.toThrow();
+  });
+});
+
+describe('Module.stdout live depth tracking, buffer cleanup & nGroup=1 ABI', () => {
+  function emitStdoutString(
+    stdout: ((ch: number | null) => void) | undefined,
+    text: string,
+  ): void {
+    if (stdout === undefined) {
+      throw new Error('Expected optimal worker to supply Module.stdout');
+    }
+    const bytes = new TextEncoder().encode(text);
+    for (const byte of bytes) {
+      stdout(byte);
+    }
+  }
+
+  it('emits depth 18 immediately without trailing newline, accumulates nodes, and keeps nGroup === 1', async () => {
+    const facelets = toFacelets(applyMoves(createSolvedCube(), parseMoves("R U R' U'")));
+    const expectedTable = new Uint8Array(64).fill(7);
+    const solveGroupArgs: number[] = [];
+    const solveThreadArgs: number[] = [];
+    const initThreadArgs: number[] = [];
+
+    const factory: Cube48OptModuleFactory = (options) => {
+      const heap = new Uint8Array(128);
+      const stdout = options?.stdout;
+      const mod: Cube48OptModule = {
+        get HEAPU8(): Uint8Array {
+          return heap;
+        },
+        _get_mem_ptr: () => 0,
+        get_table_name: () => 'h48prun01.dat',
+        get_table_size: () => 64,
+        init(mode: number, nThreads: number): number {
+          if (mode === 1) {
+            initThreadArgs.push(nThreads);
+            heap.set(expectedTable, 0);
+            emitStdoutString(
+              stdout,
+              'Avg: 9.605, 117567450 entry, checksum=0x780e1cba ok\n',
+            );
+          }
+          return 0;
+        },
+        solve_scramble(
+          scramble: string,
+          nThreads: number,
+          nGroup: number,
+        ): string {
+          solveThreadArgs.push(nThreads);
+          solveGroupArgs.push(nGroup);
+
+          emitStdoutString(
+            stdout,
+            '\rsearching depth 17...419134474/1326 node(s), tt=8801.7 ms\n\rsearching depth 18...',
+          );
+          const solutionStr = formatMoves(invertMoves(parseMoves(scramble)));
+          // No leading newline — matches real inline WASM output after "searching depth N..."
+          emitStdoutString(stdout, `Solution found!: ${solutionStr}\n`);
+          return solutionStr;
+        },
+      };
+      return Promise.resolve(mod);
+    };
+
+    const posted: OptimalWorkerResponse[] = [];
+    const handler = createOptimalWorkerHandler(
+      (msg) => {
+        posted.push(msg);
+      },
+      {
+        loadModuleFactory: () => Promise.resolve(factory),
+        tableCache: createIndexedDbTableCache({ indexedDB: null }),
+        getOrigin: () => 'https://turn20.local',
+        hardwareConcurrency: 20,
+        isMobile: false,
+      },
+    );
+
+    await handler({
+      type: 'solve',
+      requestId: 1,
+      facelets,
+      tier: 'cube48opt1',
+    });
+
+    // Desktop 20T default picks 16 threads and passes nGroup === 1
+    expect(initThreadArgs).toEqual([16]);
+    expect(solveThreadArgs).toEqual([16]);
+    expect(solveGroupArgs).toEqual([1]);
+
+    const depth18Progress = posted.find(
+      (m): m is Extract<OptimalWorkerResponse, { readonly type: 'progress' }> =>
+        m.type === 'progress' &&
+        m.progress.phase === 'searching' &&
+        m.progress.currentDepth === 18,
+    );
+    expect(depth18Progress).toBeDefined();
+    expect(depth18Progress?.progress.nodesExplored).toBe(419_134_474);
+    expect(depth18Progress?.progress.message).toBe(
+      'Completed depth 17 · exploring depth 18…',
+    );
+  });
+
+  it('clears unterminated stdout bytes in finally across init() and solve()', async () => {
+    const facelets = toFacelets(applyMoves(createSolvedCube(), parseMoves('R U')));
+    let solveCallCount = 0;
+
+    const factory: Cube48OptModuleFactory = (options) => {
+      const heap = new Uint8Array(128);
+      const stdout = options?.stdout;
+      const mod: Cube48OptModule = {
+        get HEAPU8(): Uint8Array {
+          return heap;
+        },
+        _get_mem_ptr: () => 0,
+        get_table_name: () => 'h48prun01.dat',
+        get_table_size: () => 64,
+        init(mode: number): number {
+          if (mode === 1) {
+            heap.set(new Uint8Array(64).fill(5), 0);
+            // Complete line followed by unterminated junk bytes
+            emitStdoutString(
+              stdout,
+              'Avg: 9.605, 117567450 entry, checksum=0x780e1cba ok\nsearching depth 99',
+            );
+          }
+          return 0;
+        },
+        solve_scramble(scramble: string): string {
+          solveCallCount += 1;
+          const solutionStr = formatMoves(invertMoves(parseMoves(scramble)));
+          if (solveCallCount === 1) {
+            // If init buffer leaked, this would prepend "searching depth 99..."
+            emitStdoutString(stdout, `Solution found!: ${solutionStr}\n`);
+            // Leave unterminated bytes at end of solve 1
+            emitStdoutString(stdout, 'searching depth 88');
+          } else {
+            // If solve 1 buffer leaked, Solution found! would be corrupted
+            emitStdoutString(stdout, `Solution found!: ${solutionStr}\n`);
+          }
+          return solutionStr;
+        },
+      };
+      return Promise.resolve(mod);
+    };
+
+    const posted: OptimalWorkerResponse[] = [];
+    const handler = createOptimalWorkerHandler(
+      (msg) => {
+        posted.push(msg);
+      },
+      {
+        loadModuleFactory: () => Promise.resolve(factory),
+        tableCache: createIndexedDbTableCache({ indexedDB: null }),
+        getOrigin: () => 'https://turn20.local',
+        hardwareConcurrency: 4,
+      },
+    );
+
+    await handler({
+      type: 'solve',
+      requestId: 1,
+      facelets,
+      tier: 'cube48opt1',
+    });
+    expect(posted.some((m) => m.type === 'result' && m.requestId === 1)).toBe(true);
+    expect(
+      posted.some(
+        (m) => m.type === 'progress' && m.progress.currentDepth === 99,
+      ),
+    ).toBe(false);
+
+    posted.length = 0;
+    await handler({
+      type: 'solve',
+      requestId: 2,
+      facelets,
+      tier: 'cube48opt1',
+    });
+    expect(posted.some((m) => m.type === 'result' && m.requestId === 2)).toBe(true);
+    expect(
+      posted.some(
+        (m) => m.type === 'progress' && m.progress.currentDepth === 88,
+      ),
+    ).toBe(false);
+  });
+
+  it('parses inline Solution found!: on searching lines and handles signed HEAP8 stdout bytes', async () => {
+    const inlineParsed = parseCube48OptOutputLine(
+      "searching depth 1...sym=8080400...Solution found!: R' ",
+    );
+    expect(inlineParsed.kind).toBe('solution');
+    if (inlineParsed.kind === 'solution') {
+      expect(inlineParsed.moves).toEqual(["R'"]);
+    }
+
+    const oneMoveFacelets = toFacelets(applyMoves(createSolvedCube(), parseMoves('R')));
+    const factory: Cube48OptModuleFactory = (options) => {
+      const heap = new Uint8Array(128);
+      const stdout = options?.stdout;
+      const emitSigned = (text: string): void => {
+        if (stdout === undefined) {
+          throw new Error('Expected optimal worker to supply Module.stdout');
+        }
+        const bytes = new Int8Array(new TextEncoder().encode(text).buffer);
+        for (const byte of bytes) {
+          stdout(byte);
+        }
+      };
+      const mod: Cube48OptModule = {
+        get HEAPU8(): Uint8Array {
+          return heap;
+        },
+        _get_mem_ptr: () => 0,
+        get_table_name: () => 'h48prun01.dat',
+        get_table_size: () => 64,
+        init(mode: number): number {
+          if (mode === 1) {
+            heap.set(new Uint8Array(64).fill(9), 0);
+            emitSigned('Avg: 9.605, 117567450 entry, checksum=0x780e1cba ok\n');
+          }
+          return 0;
+        },
+        solve_scramble(): string {
+          // Real 1-move cube48opt inline format plus signed negative UTF-8 bytes (… = [-30, -128, -90])
+          emitSigned("searching depth 1...sym=8080400…Solution found!: R' \n");
+          return "R' ";
+        },
+      };
+      return Promise.resolve(mod);
+    };
+
+    const posted: OptimalWorkerResponse[] = [];
+    const handler = createOptimalWorkerHandler(
+      (msg) => {
+        posted.push(msg);
+      },
+      {
+        loadModuleFactory: () => Promise.resolve(factory),
+        tableCache: createIndexedDbTableCache({ indexedDB: null }),
+        getOrigin: () => 'https://turn20.local',
+        hardwareConcurrency: 4,
+      },
+    );
+
+    await handler({
+      type: 'solve',
+      requestId: 1,
+      facelets: oneMoveFacelets,
+      tier: 'cube48opt1',
+    });
+
+    const resultMsg = posted.find(
+      (m): m is Extract<OptimalWorkerResponse, { readonly type: 'result' }> =>
+        m.type === 'result',
+    );
+    expect(resultMsg).toBeDefined();
+    expect(resultMsg?.result.moves).toEqual(["R'"]);
+    expect(resultMsg?.result.moveCount).toBe(1);
+    expect(resultMsg?.result.isProvablyOptimal).toBe(true);
+  });
+
+  it('resets tableCachedInIndexedDb when switching WASM tiers and preserves it on same-tier cancel', async () => {
+    const facelets = toFacelets(applyMoves(createSolvedCube(), parseMoves("R U R' U'")));
+    const messageListeners = new Set<
+      (event: { readonly data: OptimalWorkerResponse }) => void
+    >();
+    let holdInitForTier: WasmTier | null = null;
+
+    const createWorker = (): OptimalWorkerLike => ({
+      postMessage(message: OptimalWorkerRequest): void {
+        if (message.type === 'init') {
+          if (message.tier === holdInitForTier) {
+            // Intentionally hold init without posting ready/progress to test pre-progress cancel
+            return;
+          }
+          queueMicrotask(() => {
+            for (const listener of messageListeners) {
+              listener({
+                data: {
+                  type: 'ready',
+                  requestId: message.requestId,
+                  tier: message.tier,
+                  cachedInIndexedDb: message.tier === 'cube48opt1',
+                  initTimeMs: 2,
+                },
+              });
+            }
+          });
+          return;
+        }
+        queueMicrotask(() => {
+          for (const listener of messageListeners) {
+            listener({
+              data: {
+                type: 'result',
+                requestId: message.requestId,
+                tier: message.tier,
+                cachedInIndexedDb: message.tier === 'cube48opt1',
+                result: {
+                  mode: 'optimal',
+                  moves: parseMoves("U R U' R'"),
+                  moveCount: 4,
+                  solveTimeMs: 5,
+                  isProvablyOptimal: true,
+                },
+              },
+            });
+          }
+        });
+      },
+      addEventListener(type, listener): void {
+        if (type === 'message') {
+          messageListeners.add(
+            listener as (event: { readonly data: OptimalWorkerResponse }) => void,
+          );
+        }
+      },
+      removeEventListener(type, listener): void {
+        if (type === 'message') {
+          messageListeners.delete(
+            listener as (event: { readonly data: OptimalWorkerResponse }) => void,
+          );
+        }
+      },
+      terminate(): void {
+        messageListeners.clear();
+      },
+    });
+
+    const adapter = new OptimalSolverAdapter({
+      createWorker,
+      capabilities: {
+        supported: true,
+        crossOriginIsolated: true,
+        sharedArrayBufferAvailable: true,
+        defaultTier: 'cube48opt1',
+        hardwareConcurrency: 8,
+      },
+      defaultTier: 'cube48opt1',
+    });
+    const orchestrator = new SolverOrchestrator({
+      optimalAdapter: adapter,
+      capabilities: {
+        supported: true,
+        crossOriginIsolated: true,
+        sharedArrayBufferAvailable: true,
+        defaultTier: 'cube48opt1',
+        hardwareConcurrency: 8,
+      },
+    });
+
+    // 1. Cache cube48opt1
+    await orchestrator.solve('optimal', facelets, { wasmTier: 'cube48opt1' });
+    expect(orchestrator.isOptimalTableCached()).toBe(true);
+
+    // 2. Same-tier cancel preserves cached state
+    const sameTierController = new AbortController();
+    const sameTierPromise = orchestrator.solve('optimal', facelets, {
+      wasmTier: 'cube48opt1',
+      signal: sameTierController.signal,
+    });
+    sameTierController.abort();
+    await expect(sameTierPromise).rejects.toThrow();
+    expect(orchestrator.isOptimalTableCached()).toBe(true);
+
+    // 3. Switch to cube48opt3 and cancel before any worker progress message arrives
+    holdInitForTier = 'cube48opt3';
+    const opt3Controller = new AbortController();
+    const opt3Promise = orchestrator.solve('optimal', facelets, {
+      wasmTier: 'cube48opt3',
+      signal: opt3Controller.signal,
+    });
+    expect(orchestrator.isOptimalTableCached()).toBe(false);
+    opt3Controller.abort();
+    await expect(opt3Promise).rejects.toThrow();
+    expect(orchestrator.isOptimalTableCached()).toBe(false);
+
+    orchestrator.dispose();
   });
 });

@@ -71,9 +71,12 @@ export {
   CUBE48OPT_PINNED_TABLES,
   getPinnedTableExpectedChecksum,
   getPinnedTableSpec,
+  OPTIMAL_MOBILE_MAX_THREADS,
   OPTIMAL_WASM_TIERS,
   OptimalSolverError,
   parseCube48OptOutputLine,
+  readDefaultIsMobile,
+  selectDefaultOptimalThreadCount,
   selectDefaultWasmTier,
   selectOptimalThreadCount,
 } from './optimal/protocol';

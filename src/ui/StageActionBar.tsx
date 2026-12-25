@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { AlertTriangle, Database, RefreshCw, Square, Target, Zap } from 'lucide-react';
 import type { ClassicPresetId, SolveProgress, SolverMode } from '../core';
@@ -8,6 +8,7 @@ import { ScrambleSplitButton } from './ScrambleSplitButton';
 export interface StageTelemetryPillProps {
   readonly activeSolveMode: SolverMode;
   readonly solveProgress: SolveProgress | null;
+  readonly solveStartedAtMs?: number | null | undefined;
   readonly devMode: boolean;
   readonly optimalSlowWarning: boolean;
   readonly optimalTableCached: boolean;
@@ -23,6 +24,7 @@ export interface StageActionBarProps {
   readonly activeSolutionMode?: SolverMode | null | undefined;
   readonly optimalCapabilities: OptimalCapabilities;
   readonly solveProgress: SolveProgress | null;
+  readonly solveStartedAtMs?: number | null | undefined;
   readonly optimalSlowWarning: boolean;
   readonly optimalTableCached: boolean;
   readonly devMode: boolean;
@@ -109,22 +111,68 @@ function getOptimalUnsupportedText(capabilities: OptimalCapabilities): string {
 export function StageTelemetryPill({
   activeSolveMode,
   solveProgress,
+  solveStartedAtMs = null,
   devMode,
   optimalSlowWarning,
   optimalTableCached,
   onSwitchToQuick,
 }: StageTelemetryPillProps): ReactElement {
   const phaseHeadingId = useId();
-  const elapsedMs = solveProgress?.elapsedMs ?? 0;
+  const latestWorkerElapsedRef = useRef<number>(0);
+  const [tickState, setTickState] = useState<{
+    readonly startedAtMs: number | null;
+    readonly elapsedMs: number;
+  }>({ startedAtMs: null, elapsedMs: 0 });
+
+  useEffect(() => {
+    latestWorkerElapsedRef.current = solveProgress?.elapsedMs ?? 0;
+  }, [solveProgress?.elapsedMs]);
+
+  useEffect(() => {
+    if (solveStartedAtMs == null) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      setTickState({
+        startedAtMs: solveStartedAtMs,
+        elapsedMs: Math.max(
+          latestWorkerElapsedRef.current,
+          performance.now() - solveStartedAtMs,
+        ),
+      });
+    }, 100);
+    return (): void => {
+      window.clearInterval(intervalId);
+    };
+  }, [solveStartedAtMs]);
+
+  const activeTickElapsedMs =
+    solveStartedAtMs != null && tickState.startedAtMs === solveStartedAtMs
+      ? tickState.elapsedMs
+      : 0;
+  const elapsedMs =
+    solveStartedAtMs != null
+      ? Math.max(solveProgress?.elapsedMs ?? 0, activeTickElapsedMs)
+      : (solveProgress?.elapsedMs ?? 0);
   const heading = getTelemetryHeading(activeSolveMode, solveProgress, devMode, elapsedMs);
   const depthText =
     solveProgress?.currentDepth !== undefined
       ? `${String(solveProgress.currentDepth)} / 20`
       : '—';
-  const nodesText = formatNodes(solveProgress?.nodesExplored);
+  const isExploringDeeper =
+    solveProgress?.phase === 'searching' &&
+    solveProgress.message !== undefined &&
+    /exploring depth/i.test(solveProgress.message);
+  const nodesText =
+    solveProgress?.nodesExplored !== undefined
+      ? `${formatNodes(solveProgress.nodesExplored)}${isExploringDeeper ? '+' : ''}`
+      : '—';
   const elapsedText = formatElapsed(elapsedMs);
   const showIdbCached = devMode && activeSolveMode === 'optimal' && optimalTableCached;
   const showSlowWarning = optimalSlowWarning && activeSolveMode === 'optimal';
+  const isSearching = solveProgress?.phase === 'searching';
+  const showDepthStatus =
+    devMode && isSearching && solveProgress.message !== undefined;
 
   return (
     <div
@@ -134,11 +182,21 @@ export function StageTelemetryPill({
       className="pointer-events-auto flex w-full max-w-[460px] flex-col gap-2.5 rounded-[var(--radius-card)] border-[1.5px] border-outline bg-surface-container/95 p-3.5 text-on-surface shadow-lg backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span
-          id={phaseHeadingId}
-          className="text-sm font-semibold tabular-nums text-on-surface"
-        >
-          {heading}
+        <span className="inline-flex items-center gap-2">
+          {devMode && isSearching ? (
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 shrink-0 rounded-full motion-safe:animate-pulse ${
+                activeSolveMode === 'optimal' ? 'bg-tertiary' : 'bg-primary'
+              }`}
+            />
+          ) : null}
+          <span
+            id={phaseHeadingId}
+            className="text-sm font-semibold tabular-nums text-on-surface"
+          >
+            {heading}
+          </span>
         </span>
 
         {showIdbCached ? (
@@ -151,6 +209,15 @@ export function StageTelemetryPill({
           </span>
         ) : null}
       </div>
+
+      {showDepthStatus ? (
+        <p
+          data-testid="telemetry-depth-status"
+          className="text-xs font-medium text-on-surface-variant"
+        >
+          {solveProgress.message}
+        </p>
+      ) : null}
 
       <div
         role="progressbar"
@@ -173,7 +240,10 @@ export function StageTelemetryPill({
             <span className="text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant">
               Nodes
             </span>
-            <span className="font-mono font-semibold tabular-nums text-on-surface">
+            <span
+              title="Cumulative nodes explored through last completed depth"
+              className="font-mono font-semibold tabular-nums text-on-surface"
+            >
               {nodesText}
             </span>
           </div>
@@ -227,6 +297,7 @@ export function StageActionBar({
   activeSolutionMode = null,
   optimalCapabilities,
   solveProgress,
+  solveStartedAtMs = null,
   optimalSlowWarning,
   optimalTableCached,
   devMode,
@@ -290,6 +361,7 @@ export function StageActionBar({
         <StageTelemetryPill
           activeSolveMode={activeSolveMode ?? solverMode}
           solveProgress={solveProgress}
+          solveStartedAtMs={solveStartedAtMs}
           devMode={devMode}
           optimalSlowWarning={optimalSlowWarning}
           optimalTableCached={optimalTableCached}

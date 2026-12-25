@@ -1935,10 +1935,11 @@ describe('T06: corrupt-cache recovery via fresh module & unhealthy cold-start re
 // ===========================================================================
 
 describe('T07: selectOptimalThreadCount & optimal.worker thread clamping', () => {
-  it('clamps selectOptimalThreadCount(requested, hardwareConcurrency) to [1, min(8, hardwareConcurrency)]', () => {
+  it('clamps selectOptimalThreadCount(requested, hardwareConcurrency) to [1, min(16, hardwareConcurrency)]', () => {
     expect(selectOptimalThreadCount(8, 2)).toBe(2);
     expect(selectOptimalThreadCount(3, 6)).toBe(3);
-    expect(selectOptimalThreadCount(12, 16)).toBe(8);
+    expect(selectOptimalThreadCount(12, 16)).toBe(12);
+    expect(selectOptimalThreadCount(20, 32)).toBe(16);
     expect(selectOptimalThreadCount(8, 1)).toBe(1);
     expect(selectOptimalThreadCount(0, 8)).toBe(1);
     expect(selectOptimalThreadCount(-4, 4)).toBe(1);
@@ -1949,7 +1950,8 @@ describe('T07: selectOptimalThreadCount & optimal.worker thread clamping', () =>
 
     // 1-arg backward compatibility
     expect(selectOptimalThreadCount(4)).toBe(4);
-    expect(selectOptimalThreadCount(12)).toBe(8);
+    expect(selectOptimalThreadCount(12)).toBe(12);
+    expect(selectOptimalThreadCount(20)).toBe(16);
     expect(selectOptimalThreadCount(0)).toBe(1);
     expect(selectOptimalThreadCount(undefined)).toBe(1);
   });
@@ -1962,7 +1964,8 @@ describe('T07: selectOptimalThreadCount & optimal.worker thread clamping', () =>
     }[] = [
       { hardwareConcurrency: 2, requestedThreads: 8, expectedThreads: 2 },
       { hardwareConcurrency: 6, requestedThreads: 3, expectedThreads: 3 },
-      { hardwareConcurrency: 16, requestedThreads: 12, expectedThreads: 8 },
+      { hardwareConcurrency: 16, requestedThreads: 12, expectedThreads: 12 },
+      { hardwareConcurrency: 20, requestedThreads: 24, expectedThreads: 16 },
     ];
 
     const scrambleFacelets = makeScrambleFacelets("R U F' D2");

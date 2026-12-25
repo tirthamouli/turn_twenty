@@ -161,6 +161,9 @@ export class OptimalSolverAdapter implements SolverAdapter {
 
     const targetTier =
       tierOverride ?? this.defaultTierOverride ?? caps.defaultTier;
+    if (this.activeTier !== targetTier) {
+      this.tableCachedInIndexedDb = false;
+    }
     this.activeTier = targetTier;
 
     if (this.initializedTier === targetTier && this.worker !== null) {
@@ -302,6 +305,9 @@ export class OptimalSolverAdapter implements SolverAdapter {
 
     const targetTier =
       options.wasmTier ?? this.defaultTierOverride ?? caps.defaultTier;
+    if (this.activeTier !== targetTier) {
+      this.tableCachedInIndexedDb = false;
+    }
     this.activeTier = targetTier;
 
     const requestId = this.nextRequestId;

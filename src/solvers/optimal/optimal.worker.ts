@@ -28,6 +28,8 @@ import {
   OPTIMAL_MIN_THREADS,
   OptimalSolverError,
   parseCube48OptOutputLine,
+  readDefaultIsMobile,
+  selectDefaultOptimalThreadCount,
   selectOptimalThreadCount,
 } from './protocol';
 import type { TableCache } from './tableCache';
@@ -35,6 +37,7 @@ import { createIndexedDbTableCache } from './tableCache';
 
 const DEFAULT_VERBOSITY = 2;
 const TABLE_SANITY_MAX_SAMPLES = 1024;
+const ACTIVE_SEARCHING_DEPTH_RE = /^searching depth (\d+)\.\.\.$/;
 
 function hasNonZeroTableBytes(
   heap: Uint8Array,
@@ -101,6 +104,7 @@ export interface OptimalWorkerDependencies {
   readonly solveFastForBridge?: (facelets: FaceletString) => readonly Move[];
   readonly now?: () => number;
   readonly hardwareConcurrency?: number;
+  readonly isMobile?: boolean;
   readonly verbosity?: number;
 }
 
@@ -203,12 +207,15 @@ export function createOptimalWorkerHandler(
     rawHardwareConcurrency >= OPTIMAL_MIN_THREADS
       ? Math.floor(rawHardwareConcurrency)
       : OPTIMAL_MIN_THREADS;
+  const isMobile = deps?.isMobile ?? readDefaultIsMobile();
   const verbosity = deps?.verbosity ?? DEFAULT_VERBOSITY;
 
   let activeTier: WasmTier | null = null;
   let activeModule: Cube48OptModule | null = null;
   let activeCachedInIndexedDb = false;
   let currentPrintHandler: ((line: string) => void) | null = null;
+  let currentActiveDepthHandler: ((depth: number) => void) | null = null;
+  const clearModuleStdout = new WeakMap<Cube48OptModule, () => void>();
 
   interface InitHealthResult {
     readonly healthy: boolean;
@@ -222,11 +229,17 @@ export function createOptimalWorkerHandler(
     readonly avg?: number;
   }
 
-  function instantiateModule(
+  async function instantiateModule(
     factory: Cube48OptModuleFactory,
     origin: string,
   ): Promise<Cube48OptModule> {
-    return factory({
+    const stdoutBytes: number[] = [];
+    const stdoutDecoder = new TextDecoder('utf-8');
+    const clearStdout = (): void => {
+      stdoutBytes.length = 0;
+    };
+
+    const mod = await factory({
       locateFile: createOptimalLocateFile(origin),
       print: (line: string) => {
         currentPrintHandler?.(line);
@@ -234,7 +247,49 @@ export function createOptimalWorkerHandler(
       printErr: (line: string) => {
         currentPrintHandler?.(line);
       },
+      stdout: (ch: number | null) => {
+        if (ch === null || ch === 10) {
+          if (stdoutBytes.length > 0) {
+            const line = stdoutDecoder.decode(new Uint8Array(stdoutBytes));
+            stdoutBytes.length = 0;
+            currentPrintHandler?.(line);
+          } else {
+            stdoutBytes.length = 0;
+          }
+          return;
+        }
+        if (ch === 13) {
+          if (stdoutBytes.length > 0) {
+            const line = stdoutDecoder.decode(new Uint8Array(stdoutBytes));
+            stdoutBytes.length = 0;
+            currentPrintHandler?.(line);
+          }
+          return;
+        }
+        if (ch !== 0) {
+          stdoutBytes.push(ch & 0xff);
+          const len = stdoutBytes.length;
+          if (
+            len >= 3 &&
+            stdoutBytes[len - 3] === 46 &&
+            stdoutBytes[len - 2] === 46 &&
+            stdoutBytes[len - 1] === 46
+          ) {
+            const partial = stdoutDecoder.decode(new Uint8Array(stdoutBytes));
+            const match = ACTIVE_SEARCHING_DEPTH_RE.exec(partial);
+            const depthStr = match?.[1];
+            if (depthStr !== undefined) {
+              const depth = Number.parseInt(depthStr, 10);
+              if (Number.isFinite(depth)) {
+                currentActiveDepthHandler?.(depth);
+              }
+            }
+          }
+        }
+      },
     });
+    clearModuleStdout.set(mod, clearStdout);
+    return mod;
   }
 
   function runAndVerifyModuleInit(
@@ -296,6 +351,8 @@ export function createOptimalWorkerHandler(
       initCode = mod.init(initMode, threads);
     } finally {
       currentPrintHandler = null;
+      currentActiveDepthHandler = null;
+      clearModuleStdout.get(mod)?.();
     }
 
     const isWarmLoad = initMode === CUBE48OPT_INIT_MODE_LOAD;
@@ -405,10 +462,10 @@ export function createOptimalWorkerHandler(
     readonly threads: number;
     readonly cachedInIndexedDb: boolean;
   }> {
-    const threads = selectOptimalThreadCount(
-      requestedThreads ?? defaultHardwareConcurrency,
-      defaultHardwareConcurrency,
-    );
+    const threads =
+      requestedThreads !== undefined
+        ? selectOptimalThreadCount(requestedThreads, defaultHardwareConcurrency)
+        : selectDefaultOptimalThreadCount(defaultHardwareConcurrency, isMobile);
 
     if (activeTier === tier && activeModule !== null) {
       return {
@@ -664,17 +721,44 @@ export function createOptimalWorkerHandler(
 
       const solveState: {
         solution: readonly Move[] | null;
-        latestNodes: number;
+        completedDepth: number | null;
+        cumulativeNodes: number;
+        lastEmittedActiveDepth: number | null;
       } = {
         solution: null,
-        latestNodes: 0,
+        completedDepth: null,
+        cumulativeNodes: 0,
+        lastEmittedActiveDepth: null,
+      };
+
+      currentActiveDepthHandler = (depth: number) => {
+        if (solveState.lastEmittedActiveDepth === depth) {
+          return;
+        }
+        solveState.lastEmittedActiveDepth = depth;
+        postMessage({
+          type: 'progress',
+          requestId: request.requestId,
+          progress: {
+            phase: 'searching',
+            currentDepth: depth,
+            nodesExplored: solveState.cumulativeNodes,
+            elapsedMs: Math.max(0, now() - solveStart),
+            message:
+              solveState.completedDepth !== null
+                ? `Completed depth ${String(solveState.completedDepth)} · exploring depth ${String(depth)}…`
+                : `Exploring depth ${String(depth)}…`,
+          },
+          cachedInIndexedDb,
+        });
       };
 
       currentPrintHandler = (line: string) => {
         const parsed = parseCube48OptOutputLine(line);
         if (parsed.kind === 'searching') {
           if (parsed.nodesExplored !== undefined) {
-            solveState.latestNodes = parsed.nodesExplored;
+            solveState.cumulativeNodes += parsed.nodesExplored;
+            solveState.completedDepth = parsed.depth;
           }
           postMessage({
             type: 'progress',
@@ -682,7 +766,7 @@ export function createOptimalWorkerHandler(
             progress: {
               phase: 'searching',
               currentDepth: parsed.depth,
-              nodesExplored: solveState.latestNodes,
+              nodesExplored: solveState.cumulativeNodes,
               elapsedMs: parsed.elapsedMs ?? Math.max(0, now() - solveStart),
             },
             cachedInIndexedDb,
@@ -694,15 +778,20 @@ export function createOptimalWorkerHandler(
           return;
         }
         if (parsed.kind === 'finished' && parsed.nodesExplored !== undefined) {
-          solveState.latestNodes = parsed.nodesExplored;
+          solveState.cumulativeNodes = Math.max(
+            solveState.cumulativeNodes,
+            parsed.nodesExplored,
+          );
         }
       };
 
       try {
-        // maxSolutions MUST be >= 1 (0 causes divide-by-zero in cubeopt-wasm).
+        // nGroup MUST evenly divide nThreads; nGroup = 1 is optimal for single-cube solves.
         mod.solve_scramble(canonicalScramble, threads, 1, verbosity);
       } finally {
         currentPrintHandler = null;
+        currentActiveDepthHandler = null;
+        clearModuleStdout.get(mod)?.();
       }
 
       if (solveState.solution === null) {
@@ -734,7 +823,7 @@ export function createOptimalWorkerHandler(
         progress: {
           phase: 'done',
           currentDepth: optMoves.length,
-          nodesExplored: solveState.latestNodes,
+          nodesExplored: solveState.cumulativeNodes,
           bestMoveCount: optMoves.length,
           elapsedMs: solveTimeMs,
         },

@@ -242,6 +242,7 @@ function StudioShell({ studioOptions }: StudioShellProps): ReactElement {
           activeSolutionMode={playback.activeSolverMode}
           optimalCapabilities={studio.capabilities.optimal}
           solveProgress={studio.solveProgress}
+          solveStartedAtMs={studio.solveStartedAtMs}
           optimalSlowWarning={studio.optimalSlowWarning}
           optimalTableCached={studio.optimalTableCached}
           devMode={studio.devMode}

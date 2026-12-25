@@ -23,7 +23,13 @@ import type {
 } from '../core';
 import { PlaybackController } from '../playback';
 import type { PlaybackSnapshot } from '../playback';
-import { checkOptimalCapabilities, isAbortError, SolverOrchestrator } from '../solvers';
+import {
+  checkOptimalCapabilities,
+  createIndexedDbTableCache,
+  CUBE48OPT_PINNED_TABLES,
+  isAbortError,
+  SolverOrchestrator,
+} from '../solvers';
 import type { OptimalUnsupportedReason, SolverCapabilities, WasmTier } from '../solvers/types';
 import { attachKeyboardShortcuts } from './keyboard';
 import type { KeyboardAction, KeyboardContext } from './keyboard';
@@ -110,6 +116,7 @@ export interface StudioState {
   readonly wasmTier: WasmTier;
   readonly capabilities: SolverCapabilities;
   readonly isSolving: boolean;
+  readonly solveStartedAtMs: number | null;
   readonly activeSolveMode: SolverMode | null;
   readonly solveProgress: SolveProgress | null;
   readonly optimalSlowWarning: boolean;
@@ -277,6 +284,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     () => capabilities.optimal.defaultTier,
   );
   const [isSolving, setIsSolving] = useState<boolean>(false);
+  const [solveStartedAtMs, setSolveStartedAtMs] = useState<number | null>(null);
   const [activeSolveMode, setActiveSolveMode] = useState<SolverMode | null>(null);
   const [solveProgress, setSolveProgress] = useState<SolveProgress | null>(null);
   const [optimalSlowWarning, setOptimalSlowWarning] = useState<boolean>(false);
@@ -330,6 +338,30 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
       }
     };
   }, []);
+
+  // Probe IndexedDB asynchronously on mount and tier switch when not using an injected orchestrator.
+  useEffect(() => {
+    if (injectedOrchestrator !== undefined || !capabilities.optimal.supported) {
+      return;
+    }
+    let cancelled = false;
+    const spec = CUBE48OPT_PINNED_TABLES[wasmTier];
+    void createIndexedDbTableCache()
+      .has(spec.tableName, spec.byteLength)
+      .then((cached) => {
+        if (!cancelled) {
+          setOptimalTableCached(cached);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOptimalTableCached(false);
+        }
+      });
+    return (): void => {
+      cancelled = true;
+    };
+  }, [wasmTier, capabilities.optimal.supported, injectedOrchestrator]);
 
   // Sync theme attribute, colorScheme, and theme-color meta tag.
   useEffect(() => {
@@ -471,13 +503,19 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
 
   const invalidateActiveSolve = useCallback((): void => {
     const hadActiveSolve = isSolvingRef.current;
+    const prevActiveMode = activeSolveModeRef.current;
     requestIdRef.current += 1;
     isSolvingRef.current = false;
     activeSolveModeRef.current = null;
     clearSoftTimeout();
     if (hadActiveSolve) {
-      getOrchestrator().cancelActiveSolve();
+      const orchestrator = getOrchestrator();
+      orchestrator.cancelActiveSolve();
+      if (prevActiveMode === 'optimal') {
+        setOptimalTableCached(orchestrator.isOptimalTableCached());
+      }
       setIsSolving(false);
+      setSolveStartedAtMs(null);
       setActiveSolveMode(null);
       setSolveProgress(null);
       setOptimalSlowWarning(false);
@@ -642,6 +680,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
       isSolvingRef.current = true;
       activeSolveModeRef.current = targetMode;
       setIsSolving(true);
+      setSolveStartedAtMs(performance.now());
       setActiveSolveMode(targetMode);
       setSolveProgress(null);
       setOptimalSlowWarning(false);
@@ -663,6 +702,9 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
             if (requestIdRef.current !== requestId) {
               return;
             }
+            if (targetMode === 'optimal') {
+              setOptimalTableCached(orchestrator.isOptimalTableCached());
+            }
             setSolveProgress(progress);
           },
         });
@@ -675,9 +717,13 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         isSolvingRef.current = false;
         activeSolveModeRef.current = null;
         setIsSolving(false);
+        setSolveStartedAtMs(null);
         setActiveSolveMode(null);
         setSolveProgress(null);
         setOptimalSlowWarning(false);
+        if (targetMode === 'optimal') {
+          setOptimalTableCached(orchestrator.isOptimalTableCached());
+        }
 
         const currentSnap = playbackController.getSnapshot();
         const currentTarget =
@@ -705,9 +751,13 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         isSolvingRef.current = false;
         activeSolveModeRef.current = null;
         setIsSolving(false);
+        setSolveStartedAtMs(null);
         setActiveSolveMode(null);
         setSolveProgress(null);
         setOptimalSlowWarning(false);
+        if (targetMode === 'optimal') {
+          setOptimalTableCached(orchestrator.isOptimalTableCached());
+        }
 
         if (isAbortError(err)) {
           setBanner({
@@ -898,6 +948,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     wasmTier,
     capabilities,
     isSolving,
+    solveStartedAtMs,
     activeSolveMode,
     solveProgress,
     optimalSlowWarning,

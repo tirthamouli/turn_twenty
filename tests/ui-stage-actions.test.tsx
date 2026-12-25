@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyMoves,
@@ -949,5 +949,141 @@ describe('StageActionBar & StageTelemetryPill', () => {
 
       cleanup();
     }
+  });
+
+  it('T12: ticks ELAPSED at 100 ms with solveStartedAtMs and cleans up its interval on unmount', () => {
+    vi.useFakeTimers();
+    try {
+      const startTime = 1000;
+      vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+      vi.setSystemTime(startTime);
+      const clearIntervalSpy = vi.spyOn(window, 'clearInterval');
+
+      const { rerender, unmount } = render(
+        <StageTelemetryPill
+          activeSolveMode="optimal"
+          solveProgress={{
+            phase: 'searching',
+            currentDepth: 17,
+            nodesExplored: 419_134_474,
+            elapsedMs: 0,
+            message: 'Completed depth 16 · exploring depth 17…',
+          }}
+          solveStartedAtMs={startTime}
+          devMode
+          optimalSlowWarning={false}
+          optimalTableCached={false}
+        />,
+      );
+
+      expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('0 ms');
+
+      act(() => {
+        vi.advanceTimersByTime(1250);
+      });
+      // Last 100 ms interval tick fired at 1200 ms.
+      expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('1.2 s');
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      // Next 100 ms interval tick fired at 1300 ms.
+      expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('1.3 s');
+
+      // Direct Switch-to-Quick transition (startTime -> startTime + 2000) resets immediately.
+      const secondStartTime = startTime + 2000;
+      vi.setSystemTime(secondStartTime);
+      rerender(
+        <StageTelemetryPill
+          activeSolveMode="fast"
+          solveProgress={null}
+          solveStartedAtMs={secondStartTime}
+          devMode
+          optimalSlowWarning={false}
+          optimalTableCached={false}
+        />,
+      );
+      expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('0 ms');
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('300 ms');
+
+      // t1 -> null -> t2 transition also resets immediately to 0 ms.
+      rerender(
+        <StageTelemetryPill
+          activeSolveMode="fast"
+          solveProgress={null}
+          solveStartedAtMs={null}
+          devMode
+          optimalSlowWarning={false}
+          optimalTableCached={false}
+        />,
+      );
+      expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('0 ms');
+
+      const thirdStartTime = secondStartTime + 2000;
+      vi.setSystemTime(thirdStartTime);
+      rerender(
+        <StageTelemetryPill
+          activeSolveMode="optimal"
+          solveProgress={null}
+          solveStartedAtMs={thirdStartTime}
+          devMode
+          optimalSlowWarning={false}
+          optimalTableCached={false}
+        />,
+      );
+      expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('0 ms');
+
+      unmount();
+      expect(clearIntervalSpy).toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it('T13: shows telemetry-depth-status and cumulative nodes suffix in Dev Mode, hiding both in Plain-English Mode', () => {
+    const progress: SolveProgress = {
+      phase: 'searching',
+      currentDepth: 18,
+      nodesExplored: 419_134_474,
+      elapsedMs: 8801.7,
+      message: 'Completed depth 17 · exploring depth 18…',
+    };
+
+    const { rerender } = render(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={progress}
+        devMode
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+      />,
+    );
+
+    const status = screen.getByTestId('telemetry-depth-status');
+    expect(status.textContent).toBe('Completed depth 17 · exploring depth 18…');
+    expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain('419.13M+');
+
+    rerender(
+      <StageTelemetryPill
+        activeSolveMode="optimal"
+        solveProgress={progress}
+        devMode={false}
+        optimalSlowWarning={false}
+        optimalTableCached={false}
+      />,
+    );
+
+    expect(screen.queryByTestId('telemetry-depth-status')).toBeNull();
+    expect(screen.getByTestId('stage-telemetry-pill').textContent).toContain(
+      'Finding shortest solution… 8.8 s',
+    );
+    expect(screen.getByTestId('stage-telemetry-pill').textContent).not.toMatch(
+      /Completed depth|exploring depth|419\.13M/i,
+    );
   });
 });
