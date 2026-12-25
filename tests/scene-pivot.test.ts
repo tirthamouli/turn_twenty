@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { Group, Quaternion, Vector3 } from 'three';
+import { Group, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import {
   ALL_MOVES,
   applyMove,
@@ -66,11 +66,23 @@ import type { CubeViewportHandle, CubeViewportProps } from '../src/scene/CubeVie
 import {
   CAMERA_MAX_DISTANCE,
   CAMERA_MIN_DISTANCE,
+  classifyViewportAspect,
+  computeResponsiveCameraFraming,
+  CUBE_BOUNDING_RADIUS,
+  CUBE_HALF_EXTENT,
   DEFAULT_CAMERA_FOV,
   DEFAULT_CAMERA_POSITION,
   DEFAULT_CAMERA_TARGET,
   DEFAULT_VIEWPORT_ARIA_LABEL,
   ORBIT_DAMPING_FACTOR,
+  RESPONSIVE_FILL_HEIGHT,
+  RESPONSIVE_FILL_WIDTH,
+  ZERO_STAGE_INSETS,
+} from '../src/scene/viewportConfig';
+import type {
+  ResponsiveCameraFraming,
+  ViewportAspectClass,
+  ViewportStageInsets,
 } from '../src/scene/viewportConfig';
 import * as sceneBarrel from '../src/scene';
 
@@ -937,6 +949,15 @@ describe('T6: Node-Safe Component & Layer 4a Barrel Contract (No WebGL/jsdom Mou
     expect(sceneBarrel.CAMERA_MAX_DISTANCE).toBe(CAMERA_MAX_DISTANCE);
     expect(sceneBarrel.ORBIT_DAMPING_FACTOR).toBe(ORBIT_DAMPING_FACTOR);
     expect(sceneBarrel.DEFAULT_VIEWPORT_ARIA_LABEL).toBe(DEFAULT_VIEWPORT_ARIA_LABEL);
+    expect(sceneBarrel.CUBE_HALF_EXTENT).toBe(CUBE_HALF_EXTENT);
+    expect(sceneBarrel.CUBE_BOUNDING_RADIUS).toBe(CUBE_BOUNDING_RADIUS);
+    expect(sceneBarrel.RESPONSIVE_FILL_WIDTH).toBe(RESPONSIVE_FILL_WIDTH);
+    expect(sceneBarrel.RESPONSIVE_FILL_HEIGHT).toBe(RESPONSIVE_FILL_HEIGHT);
+    expect(sceneBarrel.ZERO_STAGE_INSETS).toBe(ZERO_STAGE_INSETS);
+    expect(sceneBarrel.classifyViewportAspect).toBe(classifyViewportAspect);
+    expect(sceneBarrel.computeResponsiveCameraFraming).toBe(
+      computeResponsiveCameraFraming,
+    );
     expect(sceneBarrel.finalizeCubieSnap).toBe(finalizeCubieSnap);
     expect(sceneBarrel.getMoveRotationSpec).toBe(getMoveRotationSpec);
     expect(sceneBarrel.selectSliceCubies).toBe(selectSliceCubies);
@@ -946,9 +967,188 @@ describe('T6: Node-Safe Component & Layer 4a Barrel Contract (No WebGL/jsdom Mou
     expectTypeOf<CubeViewportProps>().toExtend<{
       readonly controller: ReturnType<typeof createPlaybackController>;
       readonly theme: 'dark' | 'light';
+      readonly stageInsets?: ViewportStageInsets | undefined;
     }>();
     expectTypeOf<PivotAnimatorProps>().toExtend<{
       readonly controller: ReturnType<typeof createPlaybackController>;
     }>();
+    expectTypeOf<ViewportAspectClass>().toEqualTypeOf<
+      'portrait' | 'landscape' | 'short-landscape'
+    >();
+    expectTypeOf<ResponsiveCameraFraming>().toExtend<{
+      readonly distance: number;
+      readonly maxDistance: number;
+      readonly position: readonly [number, number, number];
+      readonly viewOffsetX: number;
+      readonly viewOffsetY: number;
+      readonly aspectClass: ViewportAspectClass;
+    }>();
+  });
+});
+
+describe('T7: Unified Bounding-Sphere Camera Framing & 8-Corner Safe-Area Projection (10 Cases)', () => {
+  interface FramingTestCase {
+    readonly name: string;
+    readonly width: number;
+    readonly height: number;
+    readonly insets: ViewportStageInsets;
+  }
+
+  const FRAMING_CASES: readonly FramingTestCase[] = [
+    {
+      name: 'Desktop 1440x900 Idle (dock open)',
+      width: 1440,
+      height: 900,
+      insets: { top: 64, bottom: 80, left: 0, right: 368 },
+    },
+    {
+      name: 'Desktop 1440x900 Paused (dock open)',
+      width: 1440,
+      height: 900,
+      insets: { top: 64, bottom: 196, left: 0, right: 368 },
+    },
+    {
+      name: 'Desktop 1440x900 Paused (dock closed)',
+      width: 1440,
+      height: 900,
+      insets: { top: 64, bottom: 196, left: 0, right: 0 },
+    },
+    {
+      name: 'Mobile 390x844 Idle',
+      width: 390,
+      height: 844,
+      insets: { top: 60, bottom: 76, left: 0, right: 0 },
+    },
+    {
+      name: 'Mobile 390x844 Paused',
+      width: 390,
+      height: 844,
+      insets: { top: 60, bottom: 208, left: 0, right: 0 },
+    },
+    {
+      name: 'Mobile 390x844 Focus Playing',
+      width: 390,
+      height: 844,
+      insets: { top: 48, bottom: 72, left: 0, right: 0 },
+    },
+    {
+      name: 'Small Mobile 360x740 Paused',
+      width: 360,
+      height: 740,
+      insets: { top: 60, bottom: 208, left: 0, right: 0 },
+    },
+    {
+      name: 'Small Mobile 360x740 Focus Playing',
+      width: 360,
+      height: 740,
+      insets: { top: 48, bottom: 72, left: 0, right: 0 },
+    },
+    {
+      name: 'Landscape 844x390 Paused',
+      width: 844,
+      height: 390,
+      insets: { top: 56, bottom: 136, left: 0, right: 0 },
+    },
+    {
+      name: 'Landscape 844x390 Focus Playing',
+      width: 844,
+      height: 390,
+      insets: { top: 0, bottom: 66, left: 0, right: 0 },
+    },
+  ];
+
+  const CUBE_CORNERS: readonly Vec3Tuple[] = [
+    [-CUBE_HALF_EXTENT, -CUBE_HALF_EXTENT, -CUBE_HALF_EXTENT],
+    [-CUBE_HALF_EXTENT, -CUBE_HALF_EXTENT, CUBE_HALF_EXTENT],
+    [-CUBE_HALF_EXTENT, CUBE_HALF_EXTENT, -CUBE_HALF_EXTENT],
+    [-CUBE_HALF_EXTENT, CUBE_HALF_EXTENT, CUBE_HALF_EXTENT],
+    [CUBE_HALF_EXTENT, -CUBE_HALF_EXTENT, -CUBE_HALF_EXTENT],
+    [CUBE_HALF_EXTENT, -CUBE_HALF_EXTENT, CUBE_HALF_EXTENT],
+    [CUBE_HALF_EXTENT, CUBE_HALF_EXTENT, -CUBE_HALF_EXTENT],
+    [CUBE_HALF_EXTENT, CUBE_HALF_EXTENT, CUBE_HALF_EXTENT],
+  ];
+
+  it('exports exact responsive framing constants and classifies viewport aspect classes', () => {
+    expect(CUBE_HALF_EXTENT).toBe(1.482);
+    expect(CUBE_BOUNDING_RADIUS).toBe(2.6);
+    expect(RESPONSIVE_FILL_WIDTH).toBe(0.92);
+    expect(RESPONSIVE_FILL_HEIGHT).toBe(0.94);
+    expect(ZERO_STAGE_INSETS).toEqual({ top: 0, bottom: 0, left: 0, right: 0 });
+
+    expect(classifyViewportAspect(390, 844)).toBe('portrait');
+    expect(classifyViewportAspect(360, 740)).toBe('portrait');
+    expect(classifyViewportAspect(1440, 900)).toBe('landscape');
+    expect(classifyViewportAspect(800, 800)).toBe('landscape');
+    expect(classifyViewportAspect(844, 390)).toBe('short-landscape');
+    expect(classifyViewportAspect(800, 500)).toBe('short-landscape');
+    expect(classifyViewportAspect(800, 501)).toBe('landscape');
+    expect(classifyViewportAspect(400, 500)).toBe('portrait');
+  });
+
+  it('projects all 8 cube corners inside NDC <= 0.80 and strictly inside inset safe bounds for all 10 cases', () => {
+    const baseDistance = Math.hypot(
+      DEFAULT_CAMERA_POSITION[0],
+      DEFAULT_CAMERA_POSITION[1],
+      DEFAULT_CAMERA_POSITION[2],
+    );
+
+    for (const testCase of FRAMING_CASES) {
+      const { name, width, height, insets } = testCase;
+      const framing = computeResponsiveCameraFraming(width, height, insets);
+
+      expect(framing.distance, `${name} distance >= base`).toBeGreaterThanOrEqual(
+        baseDistance - DRIFT_EPSILON,
+      );
+      expect(framing.maxDistance, `${name} maxDistance >= distance`).toBeGreaterThanOrEqual(
+        framing.distance,
+      );
+      expect(framing.maxDistance, `${name} maxDistance >= CAMERA_MAX_DISTANCE`).toBeGreaterThanOrEqual(
+        CAMERA_MAX_DISTANCE,
+      );
+      expect(
+        Math.hypot(framing.position[0], framing.position[1], framing.position[2]),
+        `${name} position radius`,
+      ).toBeCloseTo(framing.distance, 12);
+
+      const camera = new PerspectiveCamera(DEFAULT_CAMERA_FOV, width / height, 0.1, 100);
+      camera.position.set(framing.position[0], framing.position[1], framing.position[2]);
+      camera.lookAt(DEFAULT_CAMERA_TARGET[0], DEFAULT_CAMERA_TARGET[1], DEFAULT_CAMERA_TARGET[2]);
+      camera.setViewOffset(width, height, framing.viewOffsetX, framing.viewOffsetY, width, height);
+      camera.updateMatrixWorld(true);
+      camera.updateProjectionMatrix();
+
+      let maxAbsNdcX = 0;
+      let maxAbsNdcY = 0;
+      const projected = new Vector3();
+
+      for (const corner of CUBE_CORNERS) {
+        projected.set(corner[0], corner[1], corner[2]).project(camera);
+        maxAbsNdcX = Math.max(maxAbsNdcX, Math.abs(projected.x));
+        maxAbsNdcY = Math.max(maxAbsNdcY, Math.abs(projected.y));
+
+        const px = (projected.x * 0.5 + 0.5) * width;
+        const py = (-projected.y * 0.5 + 0.5) * height;
+
+        expect(
+          px,
+          `${name} corner px ${String(px)} must be > left inset ${String(insets.left)}`,
+        ).toBeGreaterThan(insets.left);
+        expect(
+          px,
+          `${name} corner px ${String(px)} must be < right bound ${String(width - insets.right)}`,
+        ).toBeLessThan(width - insets.right);
+        expect(
+          py,
+          `${name} corner py ${String(py)} must be > top inset ${String(insets.top)}`,
+        ).toBeGreaterThan(insets.top);
+        expect(
+          py,
+          `${name} corner py ${String(py)} must be < bottom bound ${String(height - insets.bottom)}`,
+        ).toBeLessThan(height - insets.bottom);
+      }
+
+      expect(maxAbsNdcX, `${name} max(|ndcX|)`).toBeLessThanOrEqual(0.8);
+      expect(maxAbsNdcY, `${name} max(|ndcY|)`).toBeLessThanOrEqual(0.8);
+    }
   });
 });

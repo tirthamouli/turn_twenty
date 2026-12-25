@@ -1,7 +1,7 @@
 import { isValidElement, type ReactElement } from 'react';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { Environment } from '@react-three/drei';
-import { Group, PerspectiveCamera, Spherical, Vector3 } from 'three';
+import { Camera, Group, PerspectiveCamera, Spherical, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import {
   applyMove,
@@ -29,23 +29,36 @@ import {
   snapGridCoordinate,
 } from '../src/scene/pivotMath';
 import {
+  applyResponsiveCameraFraming,
   attachSliceToPivot,
+  clearCameraViewOffset,
   createPivotSyncState,
+  createResponsiveZoomState,
   detachPivotChildrenToRoot,
   getEnvironmentBakeKey,
+  MANUAL_ZOOM_EPSILON,
+  recordControlsDistanceChange,
   rehydrateAllCubies,
   resetOrbitCamera,
+  resetResponsiveZoomState,
   stepPivotSyncFrame,
+  syncZoomTrackerAspectClass,
 } from '../src/scene/sceneSync';
 import type {
+  FramedOrbitControls,
   PivotSyncState,
   ResettableCamera,
-  ResettableOrbitControls,
+  ResponsiveZoomState,
 } from '../src/scene/sceneSync';
 import {
+  CAMERA_MAX_DISTANCE,
+  classifyViewportAspect,
+  computeResponsiveCameraFraming,
+  DEFAULT_CAMERA_FOV,
   DEFAULT_CAMERA_POSITION,
   DEFAULT_CAMERA_TARGET,
   ORBIT_DAMPING_FACTOR,
+  ZERO_STAGE_INSETS,
 } from '../src/scene/viewportConfig';
 import { StudioEnvironment } from '../src/scene/StudioEnvironment';
 
@@ -224,8 +237,9 @@ interface OrbitUpdateTraceEntry {
  * Faithful headless simulator of three-stdlib OrbitControls.update() damping math
  * (sphericalDelta, panOffset, scale, dampingFactor, enableDamping).
  */
-class DampedOrbitControlsSimulator implements ResettableOrbitControls {
+class DampedOrbitControlsSimulator implements FramedOrbitControls {
   enableDamping: boolean;
+  maxDistance = CAMERA_MAX_DISTANCE;
   readonly dampingFactor: number;
   readonly target: Vector3;
   readonly sphericalDelta = new Spherical(0, 0, 0);
@@ -1281,5 +1295,244 @@ describe('T8: StudioEnvironment PMREM <Environment frames={1}> re-bake key on co
 
     const renderedKeys = [envDark0.key, envDark1.key, envDark2.key, envLight1.key];
     expect(new Set(renderedKeys).size).toBe(4);
+  });
+});
+
+describe('T9: applyResponsiveCameraFraming(), clearCameraViewOffset(), and classifyViewportAspect()', () => {
+  it('scales camera along its current orbit direction when preserveManualZoom is false and updates viewOffset + maxDistance', () => {
+    const width = 390;
+    const height = 844;
+    const insets = { top: 60, bottom: 208, left: 0, right: 0 };
+    const framing = computeResponsiveCameraFraming(width, height, insets);
+
+    const camera = new PerspectiveCamera(DEFAULT_CAMERA_FOV, width / height, 0.1, 100);
+    // Position along an arbitrary rotated orbit direction (not DEFAULT_CAMERA_POSITION).
+    camera.position.set(-3, 5, 4);
+    const originalDir = camera.position.clone().normalize();
+    const controls = new DampedOrbitControlsSimulator(camera, {
+      enableDamping: true,
+      target: [0, 0, 0],
+    });
+
+    const appliedDistance = applyResponsiveCameraFraming(
+      camera,
+      controls,
+      width,
+      height,
+      framing,
+      false,
+    );
+
+    expect(appliedDistance).toBeCloseTo(framing.distance, 10);
+    expect(camera.position.length()).toBeCloseTo(framing.distance, 10);
+    expect(camera.position.clone().normalize().distanceTo(originalDir)).toBeLessThan(DRIFT_EPSILON);
+    expect(controls.maxDistance).toBe(framing.maxDistance);
+    expect(camera.view).not.toBeNull();
+    expect(camera.view?.enabled).toBe(true);
+    expect(camera.view?.offsetX).toBe(framing.viewOffsetX);
+    expect(camera.view?.offsetY).toBe(framing.viewOffsetY);
+    expect(controls.updateTrace.length).toBe(1);
+  });
+
+  it('preserves user manual zoom distance when preserveManualZoom is true while updating viewOffset and maxDistance', () => {
+    const width = 844;
+    const height = 390;
+    const pausedFraming = computeResponsiveCameraFraming(width, height, {
+      top: 56,
+      bottom: 136,
+      left: 0,
+      right: 0,
+    });
+    const focusFraming = computeResponsiveCameraFraming(width, height, {
+      top: 0,
+      bottom: 66,
+      left: 0,
+      right: 0,
+    });
+
+    const camera = new PerspectiveCamera(DEFAULT_CAMERA_FOV, width / height, 0.1, 100);
+    camera.position.set(10, 8, 9);
+    const manualPosition = camera.position.clone();
+    const manualDistance = manualPosition.length();
+    const controls = new DampedOrbitControlsSimulator(camera, {
+      enableDamping: true,
+      target: [0, 0, 0],
+    });
+    controls.maxDistance = pausedFraming.maxDistance;
+
+    const returnedDistance = applyResponsiveCameraFraming(
+      camera,
+      controls,
+      width,
+      height,
+      focusFraming,
+      true,
+    );
+
+    // Camera position untouched; zoom preserved.
+    expect(camera.position.distanceTo(manualPosition)).toBe(0);
+    expect(returnedDistance).toBeCloseTo(manualDistance, 12);
+    // View offset and maxDistance still updated.
+    expect(controls.maxDistance).toBe(focusFraming.maxDistance);
+    expect(camera.view?.enabled).toBe(true);
+    expect(camera.view?.offsetX).toBe(focusFraming.viewOffsetX);
+    expect(camera.view?.offsetY).toBe(focusFraming.viewOffsetY);
+    expect(controls.updateTrace).toHaveLength(0);
+  });
+
+  it('falls back to framing.position when camera coincides with target and clears viewOffset when offsets are zero', () => {
+    const width = 1440;
+    const height = 900;
+    const framing = computeResponsiveCameraFraming(width, height, ZERO_STAGE_INSETS);
+    const camera = new PerspectiveCamera(DEFAULT_CAMERA_FOV, width / height, 0.1, 100);
+    camera.setViewOffset(width, height, 120, 40, width, height);
+    camera.position.set(0, 0, 0);
+    const controls = new DampedOrbitControlsSimulator(camera, {
+      enableDamping: true,
+      target: [0, 0, 0],
+    });
+
+    const applied = applyResponsiveCameraFraming(
+      camera,
+      controls,
+      width,
+      height,
+      framing,
+      false,
+    );
+
+    expect(applied).toBeCloseTo(framing.distance, 10);
+    expect(camera.position.x).toBeCloseTo(framing.position[0], 10);
+    expect(camera.position.y).toBeCloseTo(framing.position[1], 10);
+    expect(camera.position.z).toBeCloseTo(framing.position[2], 10);
+    expect(camera.view === null || !camera.view.enabled).toBe(true);
+  });
+
+  it('clears camera.view via clearCameraViewOffset() and safely guards null / non-perspective cameras', () => {
+    const camera = new PerspectiveCamera(DEFAULT_CAMERA_FOV, 1.6, 0.1, 100);
+    camera.setViewOffset(1440, 900, 184, 66, 1440, 900);
+    camera.updateProjectionMatrix();
+    expect(camera.view?.enabled).toBe(true);
+
+    clearCameraViewOffset(camera);
+    expect(camera.view === null || !camera.view.enabled).toBe(true);
+
+    expect(() => {
+      clearCameraViewOffset(null);
+      clearCameraViewOffset(new Camera());
+    }).not.toThrow();
+
+    const fallbackFraming = computeResponsiveCameraFraming(1440, 900, ZERO_STAGE_INSETS);
+    expect(
+      applyResponsiveCameraFraming(null, null, 1440, 900, fallbackFraming, false),
+    ).toBe(fallbackFraming.distance);
+    expect(
+      applyResponsiveCameraFraming(new Camera(), null, 1440, 900, fallbackFraming, false),
+    ).toBe(fallbackFraming.distance);
+  });
+
+  it('resets OrbitControls cleanly to responsive mobile framing position', () => {
+    const mobileFraming = computeResponsiveCameraFraming(390, 844, {
+      top: 60,
+      bottom: 208,
+      left: 0,
+      right: 0,
+    });
+    const camera = new PerspectiveCamera(DEFAULT_CAMERA_FOV, 390 / 844, 0.1, 100);
+    camera.position.set(1, 2, 3);
+    const controls = new DampedOrbitControlsSimulator(camera, {
+      enableDamping: true,
+      target: [0.5, -0.5, 0.25],
+    });
+    controls.maxDistance = mobileFraming.maxDistance;
+    const invalidate = vi.fn<() => void>();
+
+    resetOrbitCamera(
+      camera,
+      controls,
+      mobileFraming.position,
+      DEFAULT_CAMERA_TARGET,
+      invalidate,
+    );
+
+    expect(camera.position.x).toBeCloseTo(mobileFraming.position[0], 12);
+    expect(camera.position.y).toBeCloseTo(mobileFraming.position[1], 12);
+    expect(camera.position.z).toBeCloseTo(mobileFraming.position[2], 12);
+    expect(camera.position.length()).toBeCloseTo(mobileFraming.distance, 12);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('classifies portrait, landscape, and short-landscape aspect ratios accurately', () => {
+    expect(classifyViewportAspect(390, 844)).toBe('portrait');
+    expect(classifyViewportAspect(1440, 900)).toBe('landscape');
+    expect(classifyViewportAspect(844, 390)).toBe('short-landscape');
+    expect(classifyViewportAspect(800, 500)).toBe('short-landscape');
+    expect(classifyViewportAspect(800, 501)).toBe('landscape');
+  });
+
+  it('tracks manual zoom via ResponsiveZoomState pure helpers without false positives during damping, framing, or resets', () => {
+    expect(MANUAL_ZOOM_EPSILON).toBe(0.25);
+
+    const state = createResponsiveZoomState(12.5);
+    expectTypeOf(state).toEqualTypeOf<ResponsiveZoomState>();
+    expect(state).toEqual({
+      userHasZoomed: false,
+      lastAppliedDistance: 12.5,
+      lastAspectClass: null,
+      isApplyingFraming: false,
+    });
+
+    // 1. Initial aspect assignment and damped orbit drift (< 0.25) keep userHasZoomed === false.
+    syncZoomTrackerAspectClass(state, 'portrait');
+    expect(state.lastAspectClass).toBe('portrait');
+    recordControlsDistanceChange(state, 12.5);
+    recordControlsDistanceChange(state, 12.74);
+    recordControlsDistanceChange(state, 12.26);
+    recordControlsDistanceChange(state, 12.75);
+    expect(state.userHasZoomed).toBe(false);
+
+    // 2. Programmatic framing 'change' events (> 0.25 while isApplyingFraming === true) do NOT mark zoomed.
+    state.isApplyingFraming = true;
+    recordControlsDistanceChange(state, 19.03);
+    recordControlsDistanceChange(state, 6.2);
+    expect(state.userHasZoomed).toBe(false);
+    state.isApplyingFraming = false;
+
+    // 3. Manual dolly (> 0.25 when !isApplyingFraming) sets userHasZoomed === true.
+    recordControlsDistanceChange(state, 12.76);
+    expect(state.userHasZoomed).toBe(true);
+
+    // 4. Same aspect class preserves userHasZoomed.
+    syncZoomTrackerAspectClass(state, 'portrait');
+    expect(state.userHasZoomed).toBe(true);
+
+    // 5. Aspect-class transition (portrait -> short-landscape) clears userHasZoomed.
+    syncZoomTrackerAspectClass(state, 'short-landscape');
+    expect(state.lastAspectClass).toBe('short-landscape');
+    expect(state.userHasZoomed).toBe(false);
+
+    // Manual zoom in again, then verify short-landscape -> landscape clears it.
+    recordControlsDistanceChange(state, 8.0);
+    expect(state.userHasZoomed).toBe(true);
+    syncZoomTrackerAspectClass(state, 'landscape');
+    expect(state.lastAspectClass).toBe('landscape');
+    expect(state.userHasZoomed).toBe(false);
+
+    // Manual zoom in again, then verify landscape -> portrait clears it.
+    recordControlsDistanceChange(state, 16.0);
+    expect(state.userHasZoomed).toBe(true);
+    syncZoomTrackerAspectClass(state, 'portrait');
+    expect(state.lastAspectClass).toBe('portrait');
+    expect(state.userHasZoomed).toBe(false);
+
+    // 6. resetResponsiveZoomState() clears userHasZoomed, updates target distance, and guards 'change' events during reset.
+    recordControlsDistanceChange(state, 9.0);
+    expect(state.userHasZoomed).toBe(true);
+    resetResponsiveZoomState(state, 19.03);
+    state.isApplyingFraming = true;
+    recordControlsDistanceChange(state, 9.0);
+    state.isApplyingFraming = false;
+    expect(state.userHasZoomed).toBe(false);
+    expect(state.lastAppliedDistance).toBe(19.03);
   });
 });

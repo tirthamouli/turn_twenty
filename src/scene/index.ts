@@ -83,33 +83,56 @@ export {
 } from './pivotMath';
 
 export type {
+  FramedOrbitControls,
+  FrustumViewOffsetCamera,
   PivotSyncState,
   ResettableCamera,
   ResettableOrbitControls,
+  ResponsiveZoomState,
   StepPivotSyncFrameParams,
+  Vector3ReadableSettable,
   Vector3Settable,
 } from './sceneSync';
 export {
+  applyResponsiveCameraFraming,
   attachSliceToPivot,
+  clearCameraViewOffset,
   createPivotSyncState,
+  createResponsiveZoomState,
   detachPivotChildrenToRoot,
   getEnvironmentBakeKey,
+  MANUAL_ZOOM_EPSILON,
+  recordControlsDistanceChange,
   rehydrateAllCubies,
   resetOrbitCamera,
+  resetResponsiveZoomState,
   stepPivotSyncFrame,
+  syncZoomTrackerAspectClass,
 } from './sceneSync';
 
 export type { PivotAnimatorProps } from './PivotAnimator';
 export { MAX_FRAME_DELTA_MS, PivotAnimator } from './PivotAnimator';
 
+export type {
+  ResponsiveCameraFraming,
+  ViewportAspectClass,
+  ViewportStageInsets,
+} from './viewportConfig';
 export {
   CAMERA_MAX_DISTANCE,
   CAMERA_MIN_DISTANCE,
+  classifyViewportAspect,
+  computeResponsiveCameraFraming,
+  CUBE_BOUNDING_RADIUS,
+  CUBE_HALF_EXTENT,
   DEFAULT_CAMERA_FOV,
   DEFAULT_CAMERA_POSITION,
   DEFAULT_CAMERA_TARGET,
   DEFAULT_VIEWPORT_ARIA_LABEL,
   ORBIT_DAMPING_FACTOR,
+  RESPONSIVE_FILL_HEIGHT,
+  RESPONSIVE_FILL_WIDTH,
+  ZERO_STAGE_INSETS,
 } from './viewportConfig';
 
 export type { CubeViewportHandle, CubeViewportProps } from './CubeViewport';

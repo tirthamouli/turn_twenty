@@ -1,4 +1,4 @@
-import type { Group } from 'three';
+import type { Camera, Group } from 'three';
 import { projectCubieTransforms } from '../core';
 import type { CubieTransform, Vec3Tuple } from '../core';
 import type { ActiveAnimation, PlaybackController } from '../playback';
@@ -11,8 +11,64 @@ import {
   setPivotRotationAngle,
 } from './pivotMath';
 import type { MoveRotationSpec } from './pivotMath';
+import {
+  DEFAULT_CAMERA_TARGET,
+  type ResponsiveCameraFraming,
+  type ViewportAspectClass,
+} from './viewportConfig';
 
 const DEFAULT_MAX_FRAME_DELTA_MS = 100;
+const MIN_CAMERA_DIRECTION_LENGTH = 1e-6;
+export const MANUAL_ZOOM_EPSILON = 0.25;
+
+export interface ResponsiveZoomState {
+  userHasZoomed: boolean;
+  lastAppliedDistance: number;
+  lastAspectClass: ViewportAspectClass | null;
+  isApplyingFraming: boolean;
+}
+
+export function createResponsiveZoomState(
+  initialDistance: number,
+): ResponsiveZoomState {
+  return {
+    userHasZoomed: false,
+    lastAppliedDistance: initialDistance,
+    lastAspectClass: null,
+    isApplyingFraming: false,
+  };
+}
+
+export function syncZoomTrackerAspectClass(
+  state: ResponsiveZoomState,
+  aspectClass: ViewportAspectClass,
+): void {
+  if (state.lastAspectClass !== null && state.lastAspectClass !== aspectClass) {
+    state.userHasZoomed = false;
+  }
+  state.lastAspectClass = aspectClass;
+}
+
+export function recordControlsDistanceChange(
+  state: ResponsiveZoomState,
+  currentDistance: number,
+  epsilon = MANUAL_ZOOM_EPSILON,
+): void {
+  if (state.isApplyingFraming) {
+    return;
+  }
+  if (Math.abs(currentDistance - state.lastAppliedDistance) > epsilon) {
+    state.userHasZoomed = true;
+  }
+}
+
+export function resetResponsiveZoomState(
+  state: ResponsiveZoomState,
+  targetDistance: number,
+): void {
+  state.userHasZoomed = false;
+  state.lastAppliedDistance = targetDistance;
+}
 
 interface MutablePosition {
   x: number;
@@ -49,16 +105,41 @@ export interface Vector3Settable {
   set(x: number, y: number, z: number): unknown;
 }
 
+export interface Vector3ReadableSettable extends Vector3Settable {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
 export interface ResettableCamera {
   readonly position: Vector3Settable;
   readonly up: Vector3Settable;
   lookAt(x: number, y: number, z: number): void;
 }
 
+export interface FrustumViewOffsetCamera extends ResettableCamera {
+  readonly position: Vector3ReadableSettable;
+  setViewOffset(
+    fullWidth: number,
+    fullHeight: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): void;
+  clearViewOffset(): void;
+  updateProjectionMatrix(): void;
+}
+
 export interface ResettableOrbitControls {
   enableDamping: boolean;
   readonly target: Vector3Settable;
   update(): unknown;
+}
+
+export interface FramedOrbitControls extends ResettableOrbitControls {
+  maxDistance: number;
+  readonly target: Vector3ReadableSettable;
 }
 
 export function createPivotSyncState(initialRehydrateVersion = -1): PivotSyncState {
@@ -314,6 +395,92 @@ export function stepPivotSyncFrame(params: StepPivotSyncFrameParams): void {
     );
     invalidate();
   }
+}
+
+function isViewOffsetCamera(
+  camera: Camera | FrustumViewOffsetCamera,
+): camera is FrustumViewOffsetCamera {
+  return (
+    'setViewOffset' in camera &&
+    typeof camera.setViewOffset === 'function' &&
+    'clearViewOffset' in camera &&
+    typeof camera.clearViewOffset === 'function' &&
+    'updateProjectionMatrix' in camera &&
+    typeof camera.updateProjectionMatrix === 'function'
+  );
+}
+
+export function clearCameraViewOffset(
+  camera: Camera | FrustumViewOffsetCamera | null,
+): void {
+  if (camera === null || !isViewOffsetCamera(camera)) {
+    return;
+  }
+  camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+
+export function applyResponsiveCameraFraming(
+  camera: Camera | FrustumViewOffsetCamera | null,
+  controls: FramedOrbitControls | null,
+  width: number,
+  height: number,
+  framing: ResponsiveCameraFraming,
+  preserveManualZoom: boolean,
+): number {
+  const safeWidth = Math.max(1, width);
+  const safeHeight = Math.max(1, height);
+
+  if (controls !== null) {
+    controls.maxDistance = framing.maxDistance;
+  }
+
+  if (camera === null || !isViewOffsetCamera(camera)) {
+    return framing.distance;
+  }
+
+  if (framing.viewOffsetX !== 0 || framing.viewOffsetY !== 0) {
+    camera.setViewOffset(
+      safeWidth,
+      safeHeight,
+      framing.viewOffsetX,
+      framing.viewOffsetY,
+      safeWidth,
+      safeHeight,
+    );
+  } else {
+    camera.clearViewOffset();
+  }
+  camera.updateProjectionMatrix();
+
+  const targetX = controls !== null ? controls.target.x : DEFAULT_CAMERA_TARGET[0];
+  const targetY = controls !== null ? controls.target.y : DEFAULT_CAMERA_TARGET[1];
+  const targetZ = controls !== null ? controls.target.z : DEFAULT_CAMERA_TARGET[2];
+
+  const dx = camera.position.x - targetX;
+  const dy = camera.position.y - targetY;
+  const dz = camera.position.z - targetZ;
+  const currentDistance = Math.hypot(dx, dy, dz);
+
+  if (!preserveManualZoom) {
+    if (currentDistance > MIN_CAMERA_DIRECTION_LENGTH) {
+      const scale = framing.distance / currentDistance;
+      camera.position.set(
+        targetX + dx * scale,
+        targetY + dy * scale,
+        targetZ + dz * scale,
+      );
+    } else {
+      camera.position.set(framing.position[0], framing.position[1], framing.position[2]);
+    }
+    controls?.update();
+  }
+
+  return Math.hypot(
+    camera.position.x - targetX,
+    camera.position.y - targetY,
+    camera.position.z - targetZ,
+  );
 }
 
 export function resetOrbitCamera(

@@ -3,12 +3,15 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentRef,
   type Ref,
+  type RefObject,
 } from 'react';
-import { Canvas, type RootState } from '@react-three/fiber';
+import { Canvas, useThree, type RootState } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import type { Camera } from 'three';
 import type { PlaybackController } from '../playback';
@@ -18,16 +21,30 @@ import {
   type StudioTheme,
 } from './materials';
 import { PivotAnimator } from './PivotAnimator';
-import { resetOrbitCamera } from './sceneSync';
+import {
+  applyResponsiveCameraFraming,
+  clearCameraViewOffset,
+  createResponsiveZoomState,
+  recordControlsDistanceChange,
+  resetOrbitCamera,
+  resetResponsiveZoomState,
+  syncZoomTrackerAspectClass,
+  type FramedOrbitControls,
+  type ResponsiveZoomState,
+} from './sceneSync';
 import { StudioEnvironment } from './StudioEnvironment';
 import {
   CAMERA_MAX_DISTANCE,
   CAMERA_MIN_DISTANCE,
+  computeResponsiveCameraFraming,
   DEFAULT_CAMERA_FOV,
   DEFAULT_CAMERA_POSITION,
   DEFAULT_CAMERA_TARGET,
   DEFAULT_VIEWPORT_ARIA_LABEL,
   ORBIT_DAMPING_FACTOR,
+  ZERO_STAGE_INSETS,
+  type ResponsiveCameraFraming,
+  type ViewportStageInsets,
 } from './viewportConfig';
 
 export interface CubeViewportHandle {
@@ -40,8 +57,151 @@ export interface CubeViewportProps {
   readonly theme: StudioTheme;
   readonly ariaLabel?: string;
   readonly className?: string;
+  readonly stageInsets?: ViewportStageInsets | undefined;
   readonly onWebGLContextLost?: () => void;
   readonly onWebGLContextRestored?: () => void;
+}
+
+type OrbitControlsInstance = ComponentRef<typeof OrbitControls>;
+
+interface ControlsEventSource extends FramedOrbitControls {
+  addEventListener(type: 'change', listener: () => void): void;
+  removeEventListener(type: 'change', listener: () => void): void;
+}
+
+function isControlsEventSource(value: unknown): value is ControlsEventSource {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'enableDamping' in value &&
+    'maxDistance' in value &&
+    'target' in value &&
+    'update' in value &&
+    typeof value.update === 'function' &&
+    'addEventListener' in value &&
+    typeof value.addEventListener === 'function' &&
+    'removeEventListener' in value &&
+    typeof value.removeEventListener === 'function'
+  );
+}
+
+const INITIAL_FRAMING: ResponsiveCameraFraming = {
+  distance: Math.hypot(
+    DEFAULT_CAMERA_POSITION[0],
+    DEFAULT_CAMERA_POSITION[1],
+    DEFAULT_CAMERA_POSITION[2],
+  ),
+  maxDistance: CAMERA_MAX_DISTANCE,
+  position: DEFAULT_CAMERA_POSITION,
+  viewOffsetX: 0,
+  viewOffsetY: 0,
+  aspectClass: 'landscape',
+};
+
+interface ResponsiveCameraRigProps {
+  readonly stageInsets?: ViewportStageInsets | undefined;
+  readonly controlsRef: RefObject<OrbitControlsInstance | null>;
+  readonly latestFramingRef: RefObject<ResponsiveCameraFraming>;
+  readonly zoomStateRef: RefObject<ResponsiveZoomState>;
+}
+
+function ResponsiveCameraRig({
+  stageInsets,
+  controlsRef,
+  latestFramingRef,
+  zoomStateRef,
+}: ResponsiveCameraRigProps) {
+  const { camera, size, invalidate } = useThree();
+  const storeControls = useThree((state) => state.controls);
+  const { top, bottom, left, right } = stageInsets ?? ZERO_STAGE_INSETS;
+
+  const framing = useMemo(
+    () =>
+      computeResponsiveCameraFraming(size.width, size.height, {
+        top,
+        bottom,
+        left,
+        right,
+      }),
+    [size.width, size.height, top, bottom, left, right],
+  );
+
+  useEffect(() => {
+    const activeControls = isControlsEventSource(storeControls)
+      ? storeControls
+      : controlsRef.current;
+    if (activeControls === null) {
+      return undefined;
+    }
+
+    const handleControlsChange = (): void => {
+      const dx = camera.position.x - activeControls.target.x;
+      const dy = camera.position.y - activeControls.target.y;
+      const dz = camera.position.z - activeControls.target.z;
+      recordControlsDistanceChange(zoomStateRef.current, Math.hypot(dx, dy, dz));
+    };
+
+    activeControls.addEventListener('change', handleControlsChange);
+    return () => {
+      activeControls.removeEventListener('change', handleControlsChange);
+    };
+  }, [camera, storeControls, controlsRef, zoomStateRef]);
+
+  useLayoutEffect(() => {
+    const activeControls = isControlsEventSource(storeControls)
+      ? storeControls
+      : controlsRef.current;
+    const zoomState = zoomStateRef.current;
+
+    syncZoomTrackerAspectClass(zoomState, framing.aspectClass);
+    latestFramingRef.current = framing;
+
+    zoomState.isApplyingFraming = true;
+    try {
+      zoomState.lastAppliedDistance = applyResponsiveCameraFraming(
+        camera,
+        activeControls,
+        size.width,
+        size.height,
+        framing,
+        zoomState.userHasZoomed,
+      );
+    } finally {
+      zoomState.isApplyingFraming = false;
+    }
+
+    invalidate();
+  }, [
+    framing,
+    size.width,
+    size.height,
+    camera,
+    storeControls,
+    invalidate,
+    controlsRef,
+    latestFramingRef,
+    zoomStateRef,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      clearCameraViewOffset(camera);
+      invalidate();
+    };
+  }, [camera, invalidate]);
+
+  return (
+    <OrbitControls
+      ref={controlsRef}
+      makeDefault
+      enableDamping
+      dampingFactor={ORBIT_DAMPING_FACTOR}
+      enablePan={false}
+      minDistance={CAMERA_MIN_DISTANCE}
+      maxDistance={framing.maxDistance}
+      target={CANVAS_CAMERA_TARGET}
+    />
+  );
 }
 
 const CANVAS_DPR: [number, number] = [1, 2];
@@ -73,17 +233,22 @@ function CubeViewportInner({
   theme,
   ariaLabel = DEFAULT_VIEWPORT_ARIA_LABEL,
   className,
+  stageInsets,
   onWebGLContextLost,
   onWebGLContextRestored,
 }: CubeViewportProps) {
   const [contextLost, setContextLost] = useState(false);
   const [contextRestoreCount, setContextRestoreCount] = useState(0);
 
-  const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
+  const controlsRef = useRef<OrbitControlsInstance | null>(null);
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const cameraRef = useRef<Camera | null>(null);
   const invalidateRef = useRef<(() => void) | null>(null);
   const cleanupListenersRef = useRef<(() => void) | null>(null);
+  const latestFramingRef = useRef<ResponsiveCameraFraming>(INITIAL_FRAMING);
+  const zoomStateRef = useRef<ResponsiveZoomState>(
+    createResponsiveZoomState(INITIAL_FRAMING.distance),
+  );
 
   const ariaLabelRef = useRef<string>(ariaLabel);
   const onContextLostRef = useRef<(() => void) | undefined>(onWebGLContextLost);
@@ -149,13 +314,26 @@ function CubeViewportInner({
     ref,
     () => ({
       resetCamera(): void {
-        resetOrbitCamera(
-          cameraRef.current,
-          controlsRef.current,
-          DEFAULT_CAMERA_POSITION,
-          DEFAULT_CAMERA_TARGET,
-          invalidateRef.current,
-        );
+        const framing = latestFramingRef.current;
+        const zoomState = zoomStateRef.current;
+        resetResponsiveZoomState(zoomState, framing.distance);
+        zoomState.isApplyingFraming = true;
+        try {
+          const activeControls = controlsRef.current;
+          if (activeControls !== null) {
+            activeControls.maxDistance = framing.maxDistance;
+          }
+          resetOrbitCamera(
+            cameraRef.current,
+            activeControls,
+            framing.position,
+            DEFAULT_CAMERA_TARGET,
+            invalidateRef.current,
+          );
+          zoomState.lastAppliedDistance = framing.distance;
+        } finally {
+          zoomState.isApplyingFraming = false;
+        }
       },
     }),
     [],
@@ -184,15 +362,11 @@ function CubeViewportInner({
           includeCanvasBackground={false}
         />
         <PivotAnimator controller={controller} />
-        <OrbitControls
-          ref={controlsRef}
-          makeDefault
-          enableDamping
-          dampingFactor={ORBIT_DAMPING_FACTOR}
-          enablePan={false}
-          minDistance={CAMERA_MIN_DISTANCE}
-          maxDistance={CAMERA_MAX_DISTANCE}
-          target={CANVAS_CAMERA_TARGET}
+        <ResponsiveCameraRig
+          stageInsets={stageInsets}
+          controlsRef={controlsRef}
+          latestFramingRef={latestFramingRef}
+          zoomStateRef={zoomStateRef}
         />
       </Canvas>
 
