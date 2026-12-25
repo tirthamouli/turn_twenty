@@ -26,6 +26,7 @@ export {
 } from './useStudioState';
 export type {
   CustomInputResult,
+  PlaybackFocusState,
   StudioBanner,
   StudioState,
   ThemeMode,
@@ -69,6 +70,9 @@ export type { SpeedControllerProps } from './SpeedController';
 
 export { SimulationToolbar } from './SimulationToolbar';
 export type { SimulationToolbarProps } from './SimulationToolbar';
+
+export { FocusPlaybackPill } from './FocusPlaybackPill';
+export type { FocusPlaybackPillProps } from './FocusPlaybackPill';
 
 export { ManualTurningPad } from './ManualTurningPad';
 export type { ManualTurningPadProps } from './ManualTurningPad';

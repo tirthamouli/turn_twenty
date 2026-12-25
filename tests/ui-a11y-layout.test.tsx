@@ -560,8 +560,8 @@ describe('T01: Defect #1 — Shared Bottom Stack & Zero Overlap', () => {
   });
 });
 
-describe('T02: Defect #2 & #7 — Mobile 2-Row StudioHeader Layout & <h1> Wordmark', () => {
-  it('renders Turn20 as <h1 translate="no">, keeps a single Tools pill, orders mobile 2-row vs md single-row layout, and keeps Skip link first focusable', () => {
+describe('T02: Defect #2 & #7 — Single-Row Mobile StudioHeader Layout & <h1> Wordmark', () => {
+  it('renders Turn20 as <h1 translate="no">, keeps a single Tools pill, stays single-row on mobile with compact More trigger, hides desktop inline utilities on mobile, and keeps Skip link first focusable', () => {
     const noop = (): void => {};
 
     render(
@@ -579,6 +579,8 @@ describe('T02: Defect #2 & #7 — Mobile 2-Row StudioHeader Layout & <h1> Wordma
     );
 
     const header = screen.getByRole('banner');
+    expect(header.classList.contains('flex-nowrap')).toBe(true);
+
     const heading = screen.getByRole('heading', { level: 1, name: 'Turn20' });
     expect(heading.getAttribute('translate')).toBe('no');
 
@@ -586,10 +588,12 @@ describe('T02: Defect #2 & #7 — Mobile 2-Row StudioHeader Layout & <h1> Wordma
     expect(toolsPills).toHaveLength(1);
     const toolsPill = screen.getByTestId('open-tools-pill');
 
-    expect(toolsPill.classList.contains('order-2')).toBe(true);
-    expect(toolsPill.classList.contains('ml-auto')).toBe(true);
-    expect(toolsPill.classList.contains('md:order-3')).toBe(true);
-    expect(toolsPill.classList.contains('md:ml-0')).toBe(true);
+    const rightGroup = toolsPill.parentElement;
+    expect(rightGroup).not.toBeNull();
+    expect(rightGroup?.classList.contains('order-2')).toBe(true);
+    expect(rightGroup?.classList.contains('ml-auto')).toBe(true);
+    expect(rightGroup?.classList.contains('md:order-3')).toBe(true);
+    expect(rightGroup?.classList.contains('md:ml-0')).toBe(true);
 
     const brandPill = heading.parentElement;
     expect(brandPill).not.toBeNull();
@@ -598,22 +602,25 @@ describe('T02: Defect #2 & #7 — Mobile 2-Row StudioHeader Layout & <h1> Wordma
     const resetButton = screen.getByRole('button', { name: 'Reset camera' });
     const utilityGroup = resetButton.parentElement;
     expect(utilityGroup).not.toBeNull();
-    expect(utilityGroup?.classList.contains('order-3')).toBe(true);
-    expect(utilityGroup?.classList.contains('basis-full')).toBe(true);
-    expect(utilityGroup?.classList.contains('md:order-2')).toBe(true);
+    expect(utilityGroup?.classList.contains('hidden')).toBe(true);
+    expect(utilityGroup?.classList.contains('md:flex')).toBe(true);
     expect(utilityGroup?.classList.contains('md:ml-auto')).toBe(true);
-    expect(utilityGroup?.classList.contains('md:basis-auto')).toBe(true);
 
-    // 4 utility controls + 1 Tools pill = 5 interactive controls inside header when dock is closed.
+    const moreButton = screen.getByTestId('mobile-header-more-button');
+    expect(moreButton.parentElement?.classList.contains('md:hidden')).toBe(true);
+    expect(moreButton.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    // 4 desktop utility controls + 1 mobile More trigger + 1 Tools pill = 6 closed controls.
     const buttons = within(header).getAllByRole('button');
     const switches = within(header).getAllByRole('switch');
-    expect(buttons.length + switches.length).toBe(5);
+    expect(buttons.length + switches.length).toBe(6);
 
-    // Utility controls group stays before Tools pill in DOM order.
-    if (utilityGroup !== null) {
+    // Desktop utility group stays before mobile/Tools group in DOM order.
+    if (utilityGroup !== null && rightGroup !== null) {
       expect(
         Boolean(
-          utilityGroup.compareDocumentPosition(toolsPill) &
+          utilityGroup.compareDocumentPosition(rightGroup) &
             Node.DOCUMENT_POSITION_FOLLOWING,
         ),
       ).toBe(true);

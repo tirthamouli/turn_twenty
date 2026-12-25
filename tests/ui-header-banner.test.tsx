@@ -269,7 +269,7 @@ describe('StudioHeader', () => {
     const buttons = screen.getAllByRole('button');
     const switches = screen.getAllByRole('switch');
     const allControls = [...buttons, ...switches];
-    expect(allControls).toHaveLength(5);
+    expect(allControls).toHaveLength(6);
 
     for (const control of allControls) {
       expect(hasClassToken(control, 'min-h-12')).toBe(true);
@@ -279,6 +279,7 @@ describe('StudioHeader', () => {
       screen.getByRole('button', { name: 'Reset camera' }),
       screen.getByRole('button', { name: 'Switch to light mode' }),
       screen.getByRole('button', { name: 'Help and replay tour' }),
+      screen.getByRole('button', { name: 'More studio options' }),
     ];
     for (const iconButton of iconOnlyButtons) {
       expect(hasClassToken(iconButton, 'min-w-12')).toBe(true);
@@ -302,7 +303,9 @@ describe('StatusBanner', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
     expect(css).toContain('--header-safe-top: 84px;');
     expect(css).toContain('@media (max-width: 767px)');
-    expect(css).toContain('--header-safe-top: 128px;');
+    expect(css).toContain('--header-safe-top: 72px;');
+    expect(css).toContain('@media (max-height: 500px)');
+    expect(css).toContain('--header-safe-top: 64px;');
     expect(css).toContain('.status-banner-wrap');
     expect(css).toContain('top: calc(max(16px, env(safe-area-inset-top)) + var(--header-safe-top));');
   });

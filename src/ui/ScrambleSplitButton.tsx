@@ -7,6 +7,7 @@ import type { ClassicPresetId } from '../core';
 export interface ScrambleSplitButtonProps {
   readonly variant?: 'primary' | 'secondary' | undefined;
   readonly disabled?: boolean | undefined;
+  readonly compact?: boolean | undefined;
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly onScrambleRandom: () => void;
@@ -28,6 +29,7 @@ const MENU_ITEM_CLASS =
 export function ScrambleSplitButton({
   variant = 'secondary',
   disabled = false,
+  compact = false,
   open,
   onOpenChange,
   onScrambleRandom,
@@ -112,7 +114,11 @@ export function ScrambleSplitButton({
           type="button"
           disabled={disabled}
           onClick={handlePrimaryClick}
-          className={`split-btn-left inline-flex min-h-12 items-center gap-2 px-5 text-sm font-semibold transition-[background-color,border-color,color,opacity] duration-150 ease-[var(--ease-effects)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${surfaceClass}`}
+          className={`split-btn-left inline-flex min-h-12 items-center gap-2 whitespace-nowrap px-5 text-sm font-semibold transition-[background-color,border-color,color,opacity] duration-150 ease-[var(--ease-effects)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+            compact
+              ? 'max-md:gap-1.5 max-md:px-3 max-md:text-xs [@media(max-height:500px)]:gap-1.5 [@media(max-height:500px)]:px-3 [@media(max-height:500px)]:text-xs'
+              : ''
+          } ${surfaceClass}`}
         >
           <Shuffle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Scramble</span>

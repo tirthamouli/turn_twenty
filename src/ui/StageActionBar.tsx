@@ -384,10 +384,17 @@ export function StageActionBar({
         />
       ) : null}
 
-      <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-[var(--radius-dock)] border-[1.5px] border-outline bg-surface-container/95 p-2 shadow-lg backdrop-blur-md">
+      <div
+        className={`pointer-events-auto flex items-center justify-center rounded-[var(--radius-dock)] border-[1.5px] border-outline bg-surface-container/95 shadow-lg backdrop-blur-md ${
+          stageState === 'solution-loaded'
+            ? 'flex-wrap gap-2 p-2 max-md:max-w-[calc(100vw-24px)] max-md:flex-nowrap max-md:gap-1.5 max-md:px-2 max-md:py-1.5 [@media(max-height:500px)]:max-w-[calc(100vw-24px)] [@media(max-height:500px)]:flex-nowrap [@media(max-height:500px)]:gap-1.5 [@media(max-height:500px)]:px-2 [@media(max-height:500px)]:py-1.5'
+            : 'flex-wrap gap-2 p-2'
+        }`}
+      >
         <ScrambleSplitButton
           variant={stageState === 'solved' ? 'primary' : 'secondary'}
           disabled={stageState === 'solving'}
+          compact={stageState === 'solution-loaded'}
           {...(scrambleMenuOpen !== undefined ? { open: scrambleMenuOpen } : {})}
           {...(onScrambleMenuOpenChange !== undefined
             ? { onOpenChange: onScrambleMenuOpenChange }
@@ -409,7 +416,11 @@ export function StageActionBar({
             <div
               role="group"
               aria-label="Solver mode"
-              className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-outline bg-surface-container-low p-1"
+              className={`inline-flex items-center gap-1 rounded-full border-[1.5px] border-outline bg-surface-container-low p-1 ${
+                stageState === 'solution-loaded'
+                  ? 'max-md:hidden [@media(max-height:500px)]:hidden'
+                  : ''
+              }`}
             >
               <button
                 type="button"
@@ -482,7 +493,7 @@ export function StageActionBar({
             onClick={() => {
               onSolve(targetReSolveMode);
             }}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border-[1.5px] border-outline bg-secondary-container px-5 text-sm font-semibold text-on-secondary-container transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container-highest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full border-[1.5px] border-outline bg-secondary-container px-5 text-sm font-semibold text-on-secondary-container transition-colors duration-150 ease-[var(--ease-effects)] hover:bg-surface-container-highest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 max-md:gap-1.5 max-md:px-3 max-md:text-xs [@media(max-height:500px)]:gap-1.5 [@media(max-height:500px)]:px-3 [@media(max-height:500px)]:text-xs cursor-pointer"
           >
             <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{reSolveLabel}</span>

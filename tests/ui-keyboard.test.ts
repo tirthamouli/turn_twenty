@@ -1161,17 +1161,11 @@ describe('useStudioState hook', () => {
       solvePromise = result.current.startSolve('fast');
     });
     expect(result.current.isSolving).toBe(true);
+    // Starting a solve force-closes transient menus immediately.
+    expect(result.current.scrambleMenuOpen).toBe(false);
     const activeCall = harness.fastCalls[0];
 
-    // Escape #3 closes scrambleMenuOpen first (solve keeps running).
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
-    });
-    expect(result.current.scrambleMenuOpen).toBe(false);
-    expect(result.current.isSolving).toBe(true);
-    expect(result.current.banner?.kind).toBe('validation-error');
-
-    // Escape #4 cancels active solve.
+    // Escape #3 cancels active solve directly (never swallowed by stale menu state).
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
       expect(activeCall?.options.signal.aborted).toBe(true);
@@ -1181,7 +1175,7 @@ describe('useStudioState hook', () => {
     expect(result.current.isSolving).toBe(false);
     expect(result.current.banner?.kind).toBe('cancelled');
 
-    // Escape #5 dismisses banner.
+    // Escape #4 dismisses banner.
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     });
@@ -1289,8 +1283,16 @@ describe('CSS-01: src/index.css and index.html invariants', () => {
     expect(hasCssDeclaration(css, '--stage-right-inset', '368px')).toBe(true);
     const mobileBlock = extractBraceBlock(css, /@media\s*\(\s*max-width\s*:\s*767px\s*\)\s*\{/);
     expect(mobileBlock).not.toBeNull();
-    expect(hasCssDeclaration(mobileBlock ?? '', '--header-safe-top', '128px')).toBe(true);
+    expect(hasCssDeclaration(mobileBlock ?? '', '--header-safe-top', '72px')).toBe(true);
     expect(hasCssDeclaration(mobileBlock ?? '', '--stage-right-inset', '0px')).toBe(true);
+    const shortLandscapeBlock = extractBraceBlock(
+      css,
+      /@media\s*\(\s*max-height\s*:\s*500px\s*\)\s*\{/,
+    );
+    expect(shortLandscapeBlock).not.toBeNull();
+    expect(hasCssDeclaration(shortLandscapeBlock ?? '', '--header-safe-top', '64px')).toBe(
+      true,
+    );
 
     const bannerWrapBlock = extractBraceBlock(css, /\.status-banner-wrap\s*\{/);
     expect(bannerWrapBlock).not.toBeNull();

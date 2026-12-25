@@ -22,7 +22,7 @@ import type {
   ValidationResult,
 } from '../core';
 import { PlaybackController } from '../playback';
-import type { PlaybackSnapshot } from '../playback';
+import type { PlaybackSnapshot, PlaybackStatus } from '../playback';
 import {
   checkOptimalCapabilities,
   createIndexedDbTableCache,
@@ -41,6 +41,47 @@ export const OPTIMAL_SOFT_TIMEOUT_MS = 8000;
 
 export type ThemeMode = 'dark' | 'light';
 export type TourStep = 0 | 1 | 2;
+export type PlaybackFocusState =
+  | 'idle'
+  | 'loaded-paused'
+  | 'playing-focused'
+  | 'playing-expanded';
+
+interface FocusModeSlice {
+  readonly state: PlaybackFocusState;
+  readonly announcement: string;
+}
+
+const FOCUS_ENTER_ANNOUNCEMENT =
+  'Focus mode active. Controls minimized; press Escape or tap Controls to expand.';
+const FOCUS_EXIT_ANNOUNCEMENT = 'Playback controls expanded.';
+
+function isCompactFocusViewport(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 767px), (max-height: 500px)').matches
+  );
+}
+
+function transitionFocusSlice(
+  prev: FocusModeSlice,
+  nextState: PlaybackFocusState,
+): FocusModeSlice {
+  if (prev.state === nextState) {
+    return prev;
+  }
+  if (nextState === 'playing-focused') {
+    return { state: nextState, announcement: FOCUS_ENTER_ANNOUNCEMENT };
+  }
+  if (
+    prev.state === 'playing-focused' &&
+    (nextState === 'playing-expanded' || nextState === 'loaded-paused')
+  ) {
+    return { state: nextState, announcement: FOCUS_EXIT_ANNOUNCEMENT };
+  }
+  return { state: nextState, announcement: '' };
+}
 
 export const THEME_SURFACE_COLORS: Readonly<Record<ThemeMode, string>> = {
   dark: '#111318',
@@ -112,6 +153,8 @@ export interface StudioState {
   readonly tourStep: TourStep;
   readonly customDialogOpen: boolean;
   readonly scrambleMenuOpen: boolean;
+  readonly headerMoreOpen: boolean;
+  readonly mobileSpeedOpen: boolean;
   readonly dockOpen: boolean;
   readonly solverMode: SolverMode;
   readonly wasmTier: WasmTier;
@@ -123,6 +166,11 @@ export interface StudioState {
   readonly optimalSlowWarning: boolean;
   readonly optimalTableCached: boolean;
   readonly banner: StudioBanner | null;
+  readonly focusState: PlaybackFocusState;
+  readonly focusAnnouncement: string;
+  readonly enterFocusMode: () => void;
+  readonly expandFocusControls: () => void;
+  readonly toggleFocusMode: () => void;
   readonly setTheme: (theme: ThemeMode) => void;
   readonly toggleTheme: () => void;
   readonly setDevMode: (enabled: boolean) => void;
@@ -134,6 +182,8 @@ export interface StudioState {
   readonly replayTour: () => void;
   readonly setCustomDialogOpen: (open: boolean) => void;
   readonly setScrambleMenuOpen: (open: boolean) => void;
+  readonly setHeaderMoreOpen: (open: boolean) => void;
+  readonly setMobileSpeedOpen: (open: boolean) => void;
   readonly setDockOpen: (open: boolean) => void;
   readonly toggleDock: () => void;
   readonly setSolverMode: (mode: SolverMode) => void;
@@ -275,11 +325,25 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
   const [devMode, setDevModeState] = useState<boolean>(readInitialDevMode);
   const [tourOpen, setTourOpen] = useState<boolean>(readInitialTourOpen);
   const [tourStep, setTourStepState] = useState<TourStep>(0);
-  const [customDialogOpen, setCustomDialogOpen] = useState<boolean>(false);
+  const [customDialogOpen, setCustomDialogOpenState] = useState<boolean>(false);
   const [scrambleMenuOpen, setScrambleMenuOpen] = useState<boolean>(false);
-  const [dockOpen, setDockOpen] = useState<boolean>(
+  const [headerMoreOpen, setHeaderMoreOpen] = useState<boolean>(false);
+  const [mobileSpeedOpen, setMobileSpeedOpen] = useState<boolean>(false);
+  const [dockOpen, setDockOpenState] = useState<boolean>(
     () => explicitInitialDockOpen ?? !isOverlayDockViewport(),
   );
+  const [focusSlice, setFocusSlice] = useState<FocusModeSlice>(() => {
+    const initial = playbackController.getSnapshot();
+    const initialState: PlaybackFocusState =
+      initial.status === 'playing'
+        ? isCompactFocusViewport()
+          ? 'playing-focused'
+          : 'playing-expanded'
+        : initial.solution.length > 0
+          ? 'loaded-paused'
+          : 'idle';
+    return { state: initialState, announcement: '' };
+  });
   const [solverMode, setSolverModeState] = useState<SolverMode>('fast');
   const [wasmTier, setWasmTierState] = useState<WasmTier>(
     () => capabilities.optimal.defaultTier,
@@ -305,6 +369,9 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
   const activeSolveModeRef = useRef<SolverMode | null>(null);
   const softTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevAtSolutionEndRef = useRef<boolean>(false);
+  const prevPlaybackStatusRef = useRef<PlaybackStatus>(
+    playbackController.getSnapshot().status,
+  );
 
   const getOrchestrator = useCallback((): SolverOrchestrator => {
     if (injectedOrchestrator !== undefined) {
@@ -400,10 +467,46 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     playbackController.getSnapshot,
   );
 
-  // Detect transition to solution completion and show solved celebration banner.
+  const closeTransientMenus = useCallback((): void => {
+    setScrambleMenuOpen(false);
+    setHeaderMoreOpen(false);
+    setMobileSpeedOpen(false);
+  }, []);
+
+  const dismissStalePlayBanner = useCallback((): void => {
+    setBanner((prev) =>
+      prev?.kind === 'solution-ready' || prev?.kind === 'pattern-loaded' ? null : prev,
+    );
+  }, []);
+
+  // Detect playback status transitions for focus mode, transient menus, and solution completion banner.
   useEffect(() => {
-    prevAtSolutionEndRef.current = isSolutionComplete(playbackController.getSnapshot());
+    const initialSnapshot = playbackController.getSnapshot();
+    prevAtSolutionEndRef.current = isSolutionComplete(initialSnapshot);
+    prevPlaybackStatusRef.current = initialSnapshot.status;
     return playbackController.subscribe((snapshot) => {
+      const prevStatus = prevPlaybackStatusRef.current;
+      prevPlaybackStatusRef.current = snapshot.status;
+      if (prevStatus !== 'playing' && snapshot.status === 'playing') {
+        const nextFocus: PlaybackFocusState = isCompactFocusViewport()
+          ? 'playing-focused'
+          : 'playing-expanded';
+        setFocusSlice((prev) => transitionFocusSlice(prev, nextFocus));
+        closeTransientMenus();
+        dismissStalePlayBanner();
+      } else if (prevStatus === 'playing' && snapshot.status !== 'playing') {
+        const nextFocus: PlaybackFocusState =
+          snapshot.solution.length > 0 ? 'loaded-paused' : 'idle';
+        setFocusSlice((prev) => transitionFocusSlice(prev, nextFocus));
+      } else if (snapshot.status !== 'playing') {
+        const nextFocus: PlaybackFocusState =
+          snapshot.solution.length > 0 ? 'loaded-paused' : 'idle';
+        setFocusSlice((prev) => transitionFocusSlice(prev, nextFocus));
+      }
+      if (snapshot.solution.length === 0) {
+        setMobileSpeedOpen(false);
+      }
+
       const atEnd = isSolutionComplete(snapshot);
       const wasAtEnd = prevAtSolutionEndRef.current;
       prevAtSolutionEndRef.current = atEnd;
@@ -422,7 +525,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         });
       }
     });
-  }, [playbackController]);
+  }, [closeTransientMenus, dismissStalePlayBanner, playbackController]);
 
   const setTheme = useCallback((nextTheme: ThemeMode): void => {
     setThemeState(nextTheme);
@@ -473,14 +576,70 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     writeStorage(STORAGE_KEY_TOUR_DONE, 'true');
   }, []);
 
+  const enterFocusMode = useCallback((): void => {
+    if (playbackController.getSnapshot().status !== 'playing') {
+      return;
+    }
+    setFocusSlice((prev) => transitionFocusSlice(prev, 'playing-focused'));
+  }, [playbackController]);
+
+  const expandFocusControls = useCallback((): void => {
+    setFocusSlice((prev) =>
+      prev.state === 'playing-focused'
+        ? transitionFocusSlice(prev, 'playing-expanded')
+        : prev,
+    );
+  }, []);
+
+  const toggleFocusMode = useCallback((): void => {
+    if (playbackController.getSnapshot().status !== 'playing') {
+      return;
+    }
+    setFocusSlice((prev) =>
+      transitionFocusSlice(
+        prev,
+        prev.state === 'playing-focused' ? 'playing-expanded' : 'playing-focused',
+      ),
+    );
+  }, [playbackController]);
+
+  const setCustomDialogOpen = useCallback(
+    (open: boolean): void => {
+      setCustomDialogOpenState(open);
+      if (open) {
+        closeTransientMenus();
+        expandFocusControls();
+      }
+    },
+    [closeTransientMenus, expandFocusControls],
+  );
+
+  const setDockOpen = useCallback(
+    (open: boolean): void => {
+      setDockOpenState(open);
+      if (open) {
+        closeTransientMenus();
+        expandFocusControls();
+      }
+    },
+    [closeTransientMenus, expandFocusControls],
+  );
+
   const replayTour = useCallback((): void => {
     setTourStepState(0);
     setTourOpen(true);
-  }, []);
+    closeTransientMenus();
+    expandFocusControls();
+  }, [closeTransientMenus, expandFocusControls]);
 
   const toggleDock = useCallback((): void => {
-    setDockOpen((prev) => !prev);
-  }, []);
+    const next = !dockOpen;
+    setDockOpenState(next);
+    if (next) {
+      closeTransientMenus();
+      expandFocusControls();
+    }
+  }, [closeTransientMenus, dockOpen, expandFocusControls]);
 
   const setSolverMode = useCallback(
     (mode: SolverMode): void => {
@@ -525,10 +684,11 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
 
   const applyManualMove = useCallback(
     (move: Move): void => {
+      closeTransientMenus();
       invalidateActiveSolve();
       playbackController.enqueueMove(move);
     },
-    [invalidateActiveSolve, playbackController],
+    [closeTransientMenus, invalidateActiveSolve, playbackController],
   );
 
   const scrambleRandom = useCallback((): void => {
@@ -536,14 +696,16 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     for (let attempt = 0; attempt < 7 && isSolved(cube); attempt += 1) {
       cube = generateRandomStateCube(rng);
     }
+    closeTransientMenus();
     invalidateActiveSolve();
     playbackController.setScramble(toFacelets(cube));
     setBanner(null);
-  }, [invalidateActiveSolve, playbackController, rng]);
+  }, [closeTransientMenus, invalidateActiveSolve, playbackController, rng]);
 
   const scrambleEasy = useCallback(
     (length?: number): void => {
       const easy = generateEasyScramble(length, rng);
+      closeTransientMenus();
       invalidateActiveSolve();
       playbackController.applyScramble(easy.moves, {
         animate: false,
@@ -551,12 +713,13 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
       });
       setBanner(null);
     },
-    [invalidateActiveSolve, playbackController, rng],
+    [closeTransientMenus, invalidateActiveSolve, playbackController, rng],
   );
 
   const loadClassicPreset = useCallback(
     (presetId: ClassicPresetId): void => {
       const presetCube = createClassicPresetCube(presetId);
+      closeTransientMenus();
       invalidateActiveSolve();
       playbackController.applyScramble(presetCube.moves, {
         animate: false,
@@ -571,7 +734,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         message: `Loaded ${presetCube.preset.name} pattern (${String(presetCube.moves.length)} ${turns}).`,
       });
     },
-    [invalidateActiveSolve, playbackController],
+    [closeTransientMenus, invalidateActiveSolve, playbackController],
   );
 
   const applyCustomInput = useCallback(
@@ -595,6 +758,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
             ...(validation.code !== undefined ? { code: validation.code } : {}),
           };
         }
+        closeTransientMenus();
         invalidateActiveSolve();
         playbackController.setScramble(trimmed);
         setBanner(null);
@@ -603,6 +767,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
 
       try {
         const moves = parseMoves(trimmed);
+        closeTransientMenus();
         invalidateActiveSolve();
         playbackController.applyScramble(moves, {
           animate: false,
@@ -624,7 +789,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
         };
       }
     },
-    [invalidateActiveSolve, playbackController],
+    [closeTransientMenus, invalidateActiveSolve, playbackController],
   );
 
   const validateAndInspectFacelets = useCallback(
@@ -633,10 +798,11 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
   );
 
   const resetToSolved = useCallback((): void => {
+    closeTransientMenus();
     invalidateActiveSolve();
     playbackController.resetToSolved();
     setBanner(null);
-  }, [invalidateActiveSolve, playbackController]);
+  }, [closeTransientMenus, invalidateActiveSolve, playbackController]);
 
   const cancelSolve = useCallback((): void => {
     const cancelledMode = activeSolveModeRef.current;
@@ -673,6 +839,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
       }
 
       setSolverModeState(targetMode);
+      closeTransientMenus();
 
       const requestId = requestIdRef.current + 1;
       requestIdRef.current = requestId;
@@ -784,6 +951,7 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
       capabilities.optimal.reason,
       capabilities.optimal.supported,
       clearSoftTimeout,
+      closeTransientMenus,
       getOrchestrator,
       optimalSoftTimeoutMs,
       playbackController,
@@ -796,16 +964,21 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     (mode: SolverMode): boolean => {
       const loaded = playbackController.selectSolverResult(mode, { autoPlay: false });
       if (loaded) {
+        closeTransientMenus();
         setSolverModeState(mode);
       }
       return loaded;
     },
-    [playbackController],
+    [closeTransientMenus, playbackController],
   );
 
   const play = useCallback((): void => {
     playbackController.play();
-  }, [playbackController]);
+    if (playbackController.getSnapshot().status === 'playing') {
+      closeTransientMenus();
+      dismissStalePlayBanner();
+    }
+  }, [closeTransientMenus, dismissStalePlayBanner, playbackController]);
 
   const pause = useCallback((): void => {
     playbackController.pause();
@@ -816,8 +989,12 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
       playbackController.pause();
     } else {
       playbackController.play();
+      if (playbackController.getSnapshot().status === 'playing') {
+        closeTransientMenus();
+        dismissStalePlayBanner();
+      }
     }
-  }, [playbackController]);
+  }, [closeTransientMenus, dismissStalePlayBanner, playbackController]);
 
   const stepForward = useCallback(
     (): boolean => playbackController.stepForward(),
@@ -872,12 +1049,18 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
             setCustomDialogOpen(false);
           } else if (tourOpen) {
             dismissTour();
-          } else if (scrambleMenuOpen) {
-            setScrambleMenuOpen(false);
-          } else if (dockOpen && isOverlayDockViewport()) {
-            setDockOpen(false);
           } else if (isSolvingRef.current) {
             cancelSolve();
+          } else if (focusSlice.state === 'playing-focused') {
+            expandFocusControls();
+          } else if (scrambleMenuOpen) {
+            setScrambleMenuOpen(false);
+          } else if (headerMoreOpen) {
+            setHeaderMoreOpen(false);
+          } else if (mobileSpeedOpen) {
+            setMobileSpeedOpen(false);
+          } else if (dockOpen && isOverlayDockViewport()) {
+            setDockOpen(false);
           } else if (banner !== null) {
             setBanner(null);
           }
@@ -915,7 +1098,13 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     customDialogOpen,
     dismissTour,
     dockOpen,
+    expandFocusControls,
+    focusSlice.state,
+    headerMoreOpen,
+    mobileSpeedOpen,
     scrambleMenuOpen,
+    setCustomDialogOpen,
+    setDockOpen,
     stepBackward,
     stepForward,
     togglePlayback,
@@ -944,6 +1133,8 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     tourStep,
     customDialogOpen,
     scrambleMenuOpen,
+    headerMoreOpen,
+    mobileSpeedOpen,
     dockOpen,
     solverMode,
     wasmTier,
@@ -955,6 +1146,11 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     optimalSlowWarning,
     optimalTableCached,
     banner,
+    focusState: focusSlice.state,
+    focusAnnouncement: focusSlice.announcement,
+    enterFocusMode,
+    expandFocusControls,
+    toggleFocusMode,
     setTheme,
     toggleTheme,
     setDevMode,
@@ -966,6 +1162,8 @@ export function useStudioState(options?: UseStudioStateOptions): StudioState {
     replayTour,
     setCustomDialogOpen,
     setScrambleMenuOpen,
+    setHeaderMoreOpen,
+    setMobileSpeedOpen,
     setDockOpen,
     toggleDock,
     setSolverMode,

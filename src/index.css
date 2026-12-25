@@ -11,7 +11,14 @@
 
 @media (max-width: 767px) {
   :root {
-    --header-safe-top: 128px;
+    --header-safe-top: 72px;
+    --stage-right-inset: 0px;
+  }
+}
+
+@media (max-height: 500px) {
+  :root {
+    --header-safe-top: 64px;
     --stage-right-inset: 0px;
   }
 }
@@ -359,6 +366,25 @@
 
   .split-btn-right {
     border-radius: var(--radius-split-inner) 9999px 9999px var(--radius-split-inner);
+  }
+
+  /* Responsive speed control: inline on desktop/tablet portrait, trigger popover on mobile/short-landscape */
+  .speed-inline-desktop {
+    display: flex;
+  }
+
+  .speed-trigger-mobile {
+    display: none;
+  }
+
+  @media (max-width: 767px), (max-height: 500px) {
+    .speed-inline-desktop {
+      display: none;
+    }
+
+    .speed-trigger-mobile {
+      display: inline-flex;
+    }
   }
 
   /* Material 3 Expressive wavy progress & morphing loader */
