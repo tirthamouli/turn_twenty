@@ -1,0 +1,491 @@
+{
+  "name": "turn_twenty_v2_camera_scanner",
+  "description": "Turn20 V2 100% client-side Camera Rubik's Cube Scanner: pure-TS CV/color engine, custom & Japanese schemes, zero-leak 3D palette sync + Follow-Along camera lock, isolated ScannerCubePreview, 5-state M3 Expressive UI, Manual Painter, 628-trial synthetic eval, and synthetic-stream browser E2E.",
+  "metadata": {
+    "target_eval_suites": 6,
+    "max_files_per_commit": 10,
+    "engine": "pure-ts-reticle",
+    "audit_branch": "v2-dev-history"
+  },
+  "milestones": [
+    {
+      "id": "V2-M0",
+      "title": "Living Specs, Local Skill, DAG & Eval Registration",
+      "description": "V2-01 (living specs, PNG mocks, EVALS doc, and docs/v2-stack-plan.json) is already landed on main. Install turn20-camera-scanner skill, Layer 2b DAG checker rules, updated orchestrator.config.json, and pending v2-scanner eval registration before any feature code.",
+      "checkpoint": false
+    },
+    {
+      "id": "V2-M1",
+      "title": "Pure-TS CV Engine, Color Science, Balanced Assignment, Palette, Parity & Synthetic Eval",
+      "description": "Build src/core palette types, complete Layer 2b src/scanner pure math + runtime/worker shell, and Stage 1 628-trial synthetic-lighting eval suite.",
+      "checkpoint": true
+    },
+    {
+      "id": "V2-M2",
+      "title": "Zero-Leak 3D Palette Sync, Follow-Along Camera Lock, Isolated ScannerCubePreview & Studio State Wiring",
+      "description": "Add in-place CubieResourceBundle palette sync, Follow-Along camera lock & slice highlight, isolated ScannerCubePreview + existing scene mock updates, minimal CSS overlay tokens, and Studio state/entry-point integration.",
+      "checkpoint": true
+    },
+    {
+      "id": "V2-M3",
+      "title": "Complete 5-State Scanner UI, Master-Detail 2D Net, Manual Painter & Follow-Along Mode",
+      "description": "Build all 5 scanner UX states across desktop/tablet/mobile portrait/mobile landscape, mirror-aware coaching, Master-Detail 2D Net, Manual 6-Face Painter, Follow-Along physical solve coach, and App.tsx wiring.",
+      "checkpoint": true
+    },
+    {
+      "id": "V2-M4",
+      "title": "Browser Synthetic-Stream E2E Verification, 6/6 Scorecard & Release Docs",
+      "description": "Run parent-level synthetic MediaStream browser E2E staged in .orchestrator/pre-hooks/V2-15/ across desktop, mobile portrait/narrow/landscape, WCA, Japanese, Manual Painter, Follow-Along, and subpath preview; seal 6/6 scorecard and release docs.",
+      "checkpoint": true
+    }
+  ],
+  "commits": [
+    {
+      "id": "V2-02",
+      "milestone": "V2-M0",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": true,
+      "title": "Install V2 scanner skill, Layer 2b DAG checker rules, and orchestrator config",
+      "summary": "Create .agents/skills/turn20-camera-scanner/SKILL.md, update AGENTS.md and orchestrator.config.json for src/scanner/**, extend scripts/check-layer-boundaries.mjs with scanner-types/scanner-pure/scanner-runtime zones, and lock boundary/skill tests in tests/layer-boundaries.test.ts.",
+      "subject": "chore(tooling): add v2 scanner skill dag rules and config",
+      "prompt": "Execute commit V2-02 per docs/V2_IMPLEMENTATION_PLAN.md §1.2, §1.4, §2, and §4. Create .agents/skills/turn20-camera-scanner/SKILL.md (<= 150 body lines, description <= 220 chars), update AGENTS.md (linking already-landed docs/V2_* specs) and orchestrator.config.json (adding scanner scope and src/scanner/** wait/critical policies), extend scripts/check-layer-boundaries.mjs for Layer 2b scanner zones and forbidden-deep-scanner-import:ui, and lock positive/negative scanner boundary + 5-skill tests in tests/layer-boundaries.test.ts.",
+      "flags": [
+        "--tdd",
+        "--confirm"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "proceed",
+        "review_class": "standard",
+        "file_count": 5,
+        "files": [
+          ".agents/skills/turn20-camera-scanner/SKILL.md",
+          "AGENTS.md",
+          "orchestrator.config.json",
+          "scripts/check-layer-boundaries.mjs",
+          "tests/layer-boundaries.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "V2-03",
+      "milestone": "V2-M0",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Register pending v2-scanner suite in progressive eval harness",
+      "summary": "Extend evals/types.ts and evals/registry.ts with milestone V2 and pending v2-scanner suite, update tests/eval-harness.test.ts for 6 suites, and refresh docs/eval-results/{latest.json,EVAL_REPORT.md}.",
+      "subject": "feat(evals): register pending v2 scanner suite in eval harness",
+      "prompt": "Execute commit V2-03 per docs/V2_IMPLEMENTATION_PLAN.md §3.1 and §4. Add 'V2' to EvalMilestone/EvalSuiteMilestone and 'v2-scanner' to EvalSuiteId in evals/types.ts; register pending v2-scanner with MILESTONE_RANK.V2 = 6 and exact thresholds in evals/registry.ts; update tests/eval-harness.test.ts for 6 canonical suites; run pnpm run eval to update docs/eval-results/latest.json and docs/eval-results/EVAL_REPORT.md.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers && pnpm run eval"
+      ],
+      "metadata": {
+        "work_class": "proceed",
+        "review_class": "standard",
+        "file_count": 5,
+        "files": [
+          "evals/types.ts",
+          "evals/registry.ts",
+          "tests/eval-harness.test.ts",
+          "docs/eval-results/latest.json",
+          "docs/eval-results/EVAL_REPORT.md"
+        ]
+      }
+    },
+    {
+      "id": "V2-04",
+      "milestone": "V2-M1",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Add FaceColorPalette/PaletteMode core types, canonical scanner contracts, and exact color math",
+      "summary": "Export FaceColorPalette and PaletteMode from src/core, create canonical src/scanner/types.ts (all 24 CV spec symbols + CameraErrorCode), and implement sRGB/XYZ/CIELAB, Sharma 2005 CIEDE2000, and Planckian-clamped Bradford CAT in src/scanner/colorMath.ts.",
+      "subject": "feat(scanner): add palette core types scanner contracts and color math",
+      "prompt": "Execute commit V2-04 per docs/V2_SCANNER_CV_SPEC.md §3.2, §4.1-4.3 and docs/V2_IMPLEMENTATION_PLAN.md §4. Add FaceColorPalette and PaletteMode to src/core/types.ts and src/core/index.ts; create src/scanner/types.ts verbatim to the canonical 24-symbol contract (incl. FrameExtractionResult, ScannerEngine, SCANNER_THRESHOLDS) plus CameraErrorCode; implement src/scanner/colorMath.ts with SRGB_TO_LINEAR_LUT, exact CIEDE2000 with zero-chroma guards, Bradford CAT, and Planckian-clamped white-point estimation; lock Sharma 2005 Table 1 and adaptation tests in tests/scanner-color-math.test.ts.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "wait",
+        "review_class": "critical",
+        "file_count": 5,
+        "files": [
+          "src/core/types.ts",
+          "src/core/index.ts",
+          "src/scanner/types.ts",
+          "src/scanner/colorMath.ts",
+          "tests/scanner-color-math.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "V2-05",
+      "milestone": "V2-M1",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Implement 6-face orientation geometry, glare-safe ROI sampler, and 350 ms stability tracker",
+      "summary": "Create pure-TS src/scanner/orientation.ts (SO(3) rotations, neighbor hints, mirror-unflip & buildScannerStudioHandoff), src/scanner/sampler.ts (44% inner ROI, glare/logo rejection, trimmed-mean Lab/XYZ), and src/scanner/stability.ts (350 ms temporal average, 900 ms cooldown, duplicate-center guard).",
+      "subject": "feat(scanner): implement orientation geometry roi sampler and stability",
+      "prompt": "Execute commit V2-05 per docs/V2_SCANNER_CV_SPEC.md §1-2, §5.3 and docs/V2_IMPLEMENTATION_PLAN.md §4. Implement src/scanner/orientation.ts (incl. mapReticleCellToFaceletIndex, getFaceNeighborHints, flipFaceletsHorizontally, unflipLockedFacesHorizontally, buildScannerStudioHandoff), src/scanner/sampler.ts, and src/scanner/stability.ts strictly inside the scanner-pure zone (zero DOM/Worker/browser globals) with locked TDD tests in tests/scanner-orientation.test.ts and tests/scanner-sampler-stability.test.ts.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "wait",
+        "review_class": "critical",
+        "file_count": 5,
+        "files": [
+          "src/scanner/orientation.ts",
+          "src/scanner/sampler.ts",
+          "src/scanner/stability.ts",
+          "tests/scanner-orientation.test.ts",
+          "tests/scanner-sampler-stability.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "V2-06",
+      "milestone": "V2-M1",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Implement exact Hungarian solver, 3-gate WCA/custom palette detector, and Stage 0/1/2 parity fixer",
+      "summary": "Create src/scanner/hungarian.ts (6x6 & 48x48 linear assignment), src/scanner/palette.ts (3-gate WCA vs Japanese vs Custom + analyzeManualPalette + studio gamut polish), src/scanner/parityFixer.ts (Stage 0 U/D rotation + Stage 1/2 swaps < 5 ms + mirrored-stream diagnostic), and src/scanner/classifier.ts.",
+      "subject": "feat(scanner): implement hungarian palette detector and parity fixer",
+      "prompt": "Execute commit V2-06 per docs/V2_SCANNER_CV_SPEC.md §4.4-6.2 and docs/V2_IMPLEMENTATION_PLAN.md §4. Implement src/scanner/hungarian.ts, src/scanner/palette.ts (incl. detectColorScheme and analyzeManualPalette), src/scanner/parityFixer.ts, and src/scanner/classifier.ts in the scanner-pure zone with locked TDD suites in tests/scanner-hungarian-palette.test.ts and tests/scanner-classifier-parity.test.ts.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "wait",
+        "review_class": "critical",
+        "file_count": 6,
+        "files": [
+          "src/scanner/hungarian.ts",
+          "src/scanner/palette.ts",
+          "src/scanner/parityFixer.ts",
+          "src/scanner/classifier.ts",
+          "tests/scanner-hungarian-palette.test.ts",
+          "tests/scanner-classifier-parity.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "V2-07",
+      "milestone": "V2-M1",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Add PureTsScannerEngine, Web Worker client, CameraSession, and complete src/scanner barrel",
+      "summary": "Create src/scanner/engine.ts, src/scanner/scanner.worker.ts, src/scanner/workerClient.ts, src/scanner/cameraSession.ts (zero document global, all 6 error codes, defensive torch, track teardown), complete src/scanner/index.ts barrel, and tests/scanner-runtime.test.ts.",
+      "subject": "feat(scanner): add pure-ts engine worker client and camera session",
+      "prompt": "Execute commit V2-07 per docs/V2_SCANNER_CV_SPEC.md §3, §7, docs/V2_SCANNER_UI_SPEC.md §3.1, §3.3, and docs/V2_IMPLEMENTATION_PLAN.md §4. Implement src/scanner/{engine,scanner.worker,workerClient,cameraSession,index}.ts obeying scanner-runtime DAG rules (zero document/React/Three). Export the full documented barrel surface (PureTsScannerEngine, ScannerWorkerClient, CameraSession, SCAN_ORDER, SCANNER_THRESHOLDS, CameraErrorCode, all 24 types, mapReticleCellToFaceletIndex, getFaceNeighborHints, canonicalizeWcaFacelets, rotatePalette, buildScannerStudioHandoff, flipFaceletsHorizontally, unflipLockedFacesHorizontally, classifyCube, detectColorScheme, analyzeManualPalette) and lock barrel + runtime TDD tests in tests/scanner-runtime.test.ts.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "proceed",
+        "review_class": "critical",
+        "file_count": 6,
+        "files": [
+          "src/scanner/engine.ts",
+          "src/scanner/scanner.worker.ts",
+          "src/scanner/workerClient.ts",
+          "src/scanner/cameraSession.ts",
+          "src/scanner/index.ts",
+          "tests/scanner-runtime.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "V2-08",
+      "milestone": "V2-M1",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Implement Stage 1 deterministic 628-trial synthetic-lighting V2 scanner eval suite",
+      "summary": "Create evals/v2-scanner.eval.ts covering all 10 synthetic lighting/glare/Japanese/custom/orientation/rotation scenarios (628 trials) with browser_e2e_stage='pending_v2_m4', wire into evals/registry.ts, lock tests/eval-v2-scanner.test.ts, and record eval scorecard.",
+      "subject": "feat(evals): add 628-trial synthetic lighting v2 scanner eval suite",
+      "prompt": "Execute commit V2-08 per docs/V2_SCANNER_CV_SPEC.md §8 and docs/V2_IMPLEMENTATION_PLAN.md §3.1-3.2, §4. Implement Stage 1 seeded Mulberry32 physics-based 216x216 RGBA frame synthesis and all 10 scenarios (628 trials, recording metrics.browser_e2e_stage='pending_v2_m4') in evals/v2-scanner.eval.ts, wire runV2ScannerEval into evals/registry.ts, lock tests/eval-v2-scanner.test.ts, and run pnpm run eval to update docs/eval-results/{latest.json,EVAL_REPORT.md}.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers && pnpm run eval"
+      ],
+      "metadata": {
+        "work_class": "proceed",
+        "review_class": "standard",
+        "file_count": 5,
+        "files": [
+          "evals/v2-scanner.eval.ts",
+          "tests/eval-v2-scanner.test.ts",
+          "evals/registry.ts",
+          "docs/eval-results/latest.json",
+          "docs/eval-results/EVAL_REPORT.md"
+        ]
+      }
+    },
+    {
+      "id": "V2-09",
+      "milestone": "V2-M2",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Add zero-leak 3D palette sync and Follow-Along camera lock & slice highlight",
+      "summary": "Add applyPaletteToResourceBundle in src/scene/materials.ts, FOLLOW_ALONG_CAMERA_POSITION [3.4, 2.8, 5.4] in viewportConfig.ts, wire palette/contextRestoreCount/highlightedFace/cameraLockMode in PivotAnimator.tsx and CubeViewport.tsx, export in src/scene/index.ts, and lock Node tests.",
+      "subject": "feat(scene): add zero-leak palette sync and follow-along camera lock",
+      "prompt": "Execute commit V2-09 per docs/V2_SCANNER_CV_SPEC.md §5.4, docs/V2_SCANNER_UI_SPEC.md §2.5, and docs/V2_IMPLEMENTATION_PLAN.md §1.3, §4. Implement applyPaletteToResourceBundle in src/scene/materials.ts, FOLLOW_ALONG_CAMERA_POSITION=[3.4,2.8,5.4] in src/scene/viewportConfig.ts, subscribe to defaultCubieResourcePool via useSyncExternalStore + active-slice highlight in PivotAnimator.tsx, add optional palette/cameraLockMode/highlightedFace in CubeViewport.tsx (disabling orbit rotation when locked), export in src/scene/index.ts, and lock Node tests in tests/scene-palette-follow-along.test.ts.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "proceed",
+        "review_class": "standard",
+        "file_count": 6,
+        "files": [
+          "src/scene/materials.ts",
+          "src/scene/viewportConfig.ts",
+          "src/scene/PivotAnimator.tsx",
+          "src/scene/CubeViewport.tsx",
+          "src/scene/index.ts",
+          "tests/scene-palette-follow-along.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "V2-10",
+      "milestone": "V2-M2",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Add isolated ScannerCubePreview in Layer 4a and update existing scene test mocks",
+      "summary": "Create isolated zero-leak src/scene/ScannerCubePreview.tsx (handling null slots without fromFacelets()), export via src/scene/index.ts, lock Node geometry/disposal tests, and update vi.mock('../src/scene') in 3 existing integration/a11y/mobile tests to export ScannerCubePreview.",
+      "subject": "feat(scene): add isolated scanner 3d preview and update scene mocks",
+      "prompt": "Execute commit V2-10 per docs/V2_SCANNER_CV_SPEC.md §5.4 and docs/V2_IMPLEMENTATION_PLAN.md §1.3, §4. Create isolated src/scene/ScannerCubePreview.tsx with buildScannerPreviewStickerSlots() and own disposable GPU resources (never touching defaultCubieResourcePool or calling fromFacelets()), export in src/scene/index.ts, lock Node tests in tests/scene-scanner-preview.test.ts, and update vi.mock('../src/scene') factories in tests/app-integration.test.tsx, tests/ui-a11y-layout.test.tsx, and tests/ui-mobile-focus.test.tsx to also export a DOM mock ScannerCubePreview and accept optional V2 CubeViewport props.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "proceed",
+        "review_class": "standard",
+        "file_count": 6,
+        "files": [
+          "src/scene/ScannerCubePreview.tsx",
+          "src/scene/index.ts",
+          "tests/scene-scanner-preview.test.ts",
+          "tests/app-integration.test.tsx",
+          "tests/ui-a11y-layout.test.tsx",
+          "tests/ui-mobile-focus.test.tsx"
+        ]
+      }
+    },
+    {
+      "id": "V2-11",
+      "milestone": "V2-M2",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Add scanner CSS overlay tokens, Studio palette & modal state handoff, and optional entry points",
+      "summary": "Add 6 WCAG-verified video/reticle/colorblind tokens in src/index.css, extend useStudioState with full V2 palette/scannerOpen/followAlongOpen/isPhysicalScanLoaded slice & top-priority Escape handling, add strictly optional V2 props to ManualTurningPad/ControlDock/ScrambleSplitButton/StageActionBar, and lock jsdom tests.",
+      "subject": "feat(ui): add scanner tokens palette state handoff and swatch sync",
+      "prompt": "Execute commit V2-11 per docs/V2_SCANNER_UI_SPEC.md §1.4, §4.1, docs/V2_SCANNER_CV_SPEC.md §5.4, and docs/V2_IMPLEMENTATION_PLAN.md §4. Update src/index.css, src/ui/useStudioState.ts (exposing paletteMode, scannedPalette, isStandardWcaCube, activePalette, isPhysicalScanLoaded, scannerOpen, setScannerOpen, followAlongOpen, setFollowAlongOpen, applyScannedCube, setPaletteMode, togglePaletteMode; top-priority Escape handling & modalOpen shortcut guard), and add strictly optional conditionally-rendered V2 props to ManualTurningPad, ControlDock, ScrambleSplitButton (render 'Scan Physical Cube…' ONLY when onOpenScanner !== undefined), StageActionBar, and src/ui/index.ts; lock jsdom tests in tests/ui-scanner-studio-state.test.tsx.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "proceed_economy",
+        "review_class": "standard",
+        "file_count": 8,
+        "files": [
+          "src/index.css",
+          "src/ui/useStudioState.ts",
+          "src/ui/ManualTurningPad.tsx",
+          "src/ui/ControlDock.tsx",
+          "src/ui/ScrambleSplitButton.tsx",
+          "src/ui/StageActionBar.tsx",
+          "src/ui/index.ts",
+          "tests/ui-scanner-studio-state.test.tsx"
+        ]
+      }
+    },
+    {
+      "id": "V2-12",
+      "milestone": "V2-M3",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Build Scanner States 1-2: permissions, guided viewfinder, reticle overlay, and mirror-aware coach",
+      "summary": "Create src/ui/scanner/{types,ScannerPermissionsView,ScannerReticleOverlay,OrientationCoachCard,ScannerGuidedView}.ts(x) with iOS Safari WebKit video guards, mirror-aware dot/neighbor-bar/arrow alignment, prefers-reduced-motion ring, responsive desktop/tablet/mobile portrait & landscape layouts, and jsdom tests.",
+      "subject": "feat(ui): build scanner viewfinder reticle and orientation coach",
+      "prompt": "Execute commit V2-12 per docs/V2_SCANNER_UI_SPEC.md §2.1-2.2, §3.1, §3.3-3.5, §4 and docs/V2_IMPLEMENTATION_PLAN.md §4. Create src/ui/scanner/{types.ts (re-exporting CameraErrorCode from ../../scanner/types),ScannerPermissionsView.tsx (incl. M shortcut & Dev Mode error details),ScannerReticleOverlay.tsx (incl. prefers-reduced-motion stepped ring),OrientationCoachCard.tsx,ScannerGuidedView.tsx (desktop, tablet, mobile portrait 390/360, mobile landscape 60%/40% rail)} importing scanner APIs strictly through src/scanner barrel/types, with locked jsdom tests in tests/ui-scanner-guided.test.tsx.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "proceed_economy",
+        "review_class": "standard",
+        "file_count": 6,
+        "files": [
+          "src/ui/scanner/types.ts",
+          "src/ui/scanner/ScannerPermissionsView.tsx",
+          "src/ui/scanner/ScannerReticleOverlay.tsx",
+          "src/ui/scanner/OrientationCoachCard.tsx",
+          "src/ui/scanner/ScannerGuidedView.tsx",
+          "tests/ui-scanner-guided.test.tsx"
+        ]
+      }
+    },
+    {
+      "id": "V2-13",
+      "milestone": "V2-M3",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Build Master-Detail 2D Net, Manual 6-Face Painter, and Verify & Fix editor (States 3-4)",
+      "summary": "Create src/ui/scanner/{MasterDetailNetEditor,ScannerManualPainterView,ScannerVerifyView}.tsx with >= 64px master face buttons, 52px sticker buttons, mobile 2D/3D switch, WCAG AAA micro-pill colorblind badges, full keyboard navigation, Clear/Fill/Camera painter controls, Rescan Face, 8-code validation recovery, and custom/Japanese palette toggle.",
+      "subject": "feat(ui): build master-detail 2d net manual painter and verify editor",
+      "prompt": "Execute commit V2-13 per docs/V2_SCANNER_UI_SPEC.md §2.3-2.4, §3.2, §4 and docs/V2_IMPLEMENTATION_PLAN.md §4. Create src/ui/scanner/{MasterDetailNetEditor,ScannerManualPainterView,ScannerVerifyView}.tsx importing ScannerCubePreview strictly from ../../scene (incl. mobile 2D Editor | 3D Preview switch, mobile landscape 56%/44% layout, Clear Unpainted/Fill Solved/Switch to Camera, Rescan Face jump, and full U/R/F/D/L/B/Arrow/1-6/C/P/Enter/State-4-Escape keyboard shortcuts), with locked jsdom tests (mocking ../src/scene, never mounting WebGL Canvas) in tests/ui-scanner-verify.test.tsx.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "proceed_economy",
+        "review_class": "standard",
+        "file_count": 4,
+        "files": [
+          "src/ui/scanner/MasterDetailNetEditor.tsx",
+          "src/ui/scanner/ScannerManualPainterView.tsx",
+          "src/ui/scanner/ScannerVerifyView.tsx",
+          "tests/ui-scanner-verify.test.tsx"
+        ]
+      }
+    },
+    {
+      "id": "V2-14",
+      "milestone": "V2-M3",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Wire CameraScannerModal, Follow-Along Physical Solve mode (State 5), and App.tsx integration",
+      "summary": "Create CameraScannerModal.tsx (focus trap + track teardown), FollowAlongOverlay.tsx (orientation lock, auto-pace, voice), src/ui/scanner/index.ts, wire strictly optional Follow Along CTAs in SimulationToolbar & StatusBanner, wire App.tsx (palette, cameraLockMode, highlightedFace, overlayOpen guard), and lock jsdom tests.",
+      "subject": "feat(ui): wire scanner modal follow-along mode and app integration",
+      "prompt": "Execute commit V2-14 per docs/V2_SCANNER_UI_SPEC.md §1.4, §2.5, §3.3, §4.2 and docs/V2_IMPLEMENTATION_PLAN.md §4. Create src/ui/scanner/{CameraScannerModal.tsx,FollowAlongOverlay.tsx,index.ts}; add strictly optional onFollowAlong to StatusBanner (render ONLY when provided) and SimulationToolbar (render OUTSIDE Playback transport group ONLY when provided, min-h-12, disabled while isSolving); wire src/ui/index.ts and src/App.tsx (forwarding activePalette, cameraLockMode, highlightedFace to CubeViewport and guarding tap-to-focus with scannerOpen/followAlongOpen); lock jsdom tests in tests/ui-scanner-modal-follow-along.test.tsx.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers"
+      ],
+      "metadata": {
+        "work_class": "proceed_economy",
+        "review_class": "standard",
+        "file_count": 8,
+        "files": [
+          "src/ui/scanner/CameraScannerModal.tsx",
+          "src/ui/scanner/FollowAlongOverlay.tsx",
+          "src/ui/scanner/index.ts",
+          "src/ui/SimulationToolbar.tsx",
+          "src/ui/StatusBanner.tsx",
+          "src/ui/index.ts",
+          "src/App.tsx",
+          "tests/ui-scanner-modal-follow-along.test.tsx"
+        ]
+      }
+    },
+    {
+      "id": "V2-15",
+      "milestone": "V2-M4",
+      "mode": "orchestrated",
+      "pre_hook": "browser_e2e",
+      "confirm_required": false,
+      "title": "Add browser E2E synthetic MediaStream verification evidence, screenshots, and Stage 2 6/6 eval pass",
+      "summary": "Copy staged host-verified E2E evidence and 4 metadata-stripped V2 proof screenshots from .orchestrator/pre-hooks/V2-15/, upgrade evals/v2-scanner.eval.ts to Stage 2 (browser_e2e_stage='verified') with negative tamper tests, and seal 6/6 PASS scorecard.",
+      "subject": "feat(evals): add browser e2e synthetic media stream scanner verification",
+      "prompt": "Execute commit V2-15 per docs/V2_IMPLEMENTATION_PLAN.md §3.1, §3.3 and §4 using parent pre_hook artifacts staged in .orchestrator/pre-hooks/V2-15/. Copy .orchestrator/pre-hooks/V2-15/v2-e2e-results.json to evals/v2-e2e-results.json and the 4 metadata-stripped proof PNGs to docs/eval-results/screenshots/v2-*.png; upgrade evals/v2-scanner.eval.ts to Stage 2 validating all E2E gates (desktop 1440x900, mobile portrait 390x844 & 360x740, mobile landscape 844x390, 2D/3D switch, WCA, Japanese, Manual Painter, Follow-Along camera lock, subpath /turn_twenty/) and recording metrics.browser_e2e_stage='verified'; add positive/negative tamper tests in tests/eval-v2-scanner.test.ts; run pnpm run eval to seal 6/6 PASS in docs/eval-results/{latest.json,EVAL_REPORT.md}.",
+      "flags": [
+        "--tdd"
+      ],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers && pnpm run eval"
+      ],
+      "metadata": {
+        "work_class": "proceed",
+        "review_class": "standard",
+        "file_count": 9,
+        "files": [
+          "evals/v2-e2e-results.json",
+          "docs/eval-results/screenshots/v2-scanner-desktop-dark.png",
+          "docs/eval-results/screenshots/v2-scanner-desktop-light-japanese.png",
+          "docs/eval-results/screenshots/v2-scanner-mobile-portrait-dark.png",
+          "docs/eval-results/screenshots/v2-scanner-mobile-landscape-follow-along.png",
+          "evals/v2-scanner.eval.ts",
+          "tests/eval-v2-scanner.test.ts",
+          "docs/eval-results/latest.json",
+          "docs/eval-results/EVAL_REPORT.md"
+        ]
+      }
+    },
+    {
+      "id": "V2-16",
+      "milestone": "V2-M4",
+      "mode": "orchestrated",
+      "pre_hook": null,
+      "confirm_required": false,
+      "title": "Finalize V2 Camera Scanner release documentation, HLD cross-reference, and completion ledger",
+      "summary": "Update README.md, docs/EVALS.md, docs/V2_IMPLEMENTATION_PLAN.md, and docs/HLD.md to document the completed V2 Camera Scanner and 6/6 passing eval scorecard.",
+      "subject": "docs(docs): finalize v2 camera scanner release docs and scorecard",
+      "prompt": "Execute commit V2-16 per docs/V2_IMPLEMENTATION_PLAN.md §4 and §6. Update README.md, docs/EVALS.md, docs/V2_IMPLEMENTATION_PLAN.md, and docs/HLD.md with final V2 scanner capabilities, 6/6 eval metrics, and verified repo-relative links with zero private paths or internal codenames.",
+      "flags": [],
+      "verify_commands": [
+        "pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm run check:layers && pnpm run eval"
+      ],
+      "metadata": {
+        "work_class": "proceed_economy",
+        "review_class": "standard",
+        "file_count": 4,
+        "files": [
+          "README.md",
+          "docs/EVALS.md",
+          "docs/V2_IMPLEMENTATION_PLAN.md",
+          "docs/HLD.md"
+        ]
+      }
+    }
+  ]
+}
