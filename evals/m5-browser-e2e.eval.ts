@@ -22,6 +22,7 @@ const EXPECTED_MOBILE_WIDTH = 390;
 const EXPECTED_MOBILE_HEIGHT = 844;
 const MIN_SCRAMBLE_MENU_ITEMS = 6;
 const MIN_TOUCH_TARGET_PX = 48;
+const MIN_MOBILE_FOCUS_UNOBSTRUCTED_PCT = 83;
 
 const REQUIRED_UX_BOOLEANS: readonly string[] = [
   'tour_auto_opened',
@@ -37,6 +38,11 @@ const REQUIRED_UX_BOOLEANS: readonly string[] = [
   'zero_native_scrollbars',
   'wcag_aa_contrast_pass',
   'non_overlapping_banners',
+  'mobile_focus_mode_verified',
+  'mobile_portrait_cube_unclipped',
+  'm3_expressive_wavy_progress_verified',
+  'live_telemetry_ticker_verified',
+  'dev_validator_qa_nondestructive_verified',
 ];
 
 const REQUIRED_SCREENSHOTS: readonly string[] = [
@@ -44,6 +50,8 @@ const REQUIRED_SCREENSHOTS: readonly string[] = [
   'docs/eval-results/screenshots/desktop-light-dev.png',
   'docs/eval-results/screenshots/comparison-playback.png',
   'docs/eval-results/screenshots/mobile-dark-drawer.png',
+  'docs/eval-results/screenshots/desktop-m3-wavy-telemetry.png',
+  'docs/eval-results/screenshots/mobile-focus-playing.png',
 ];
 
 const PNG_SIGNATURE: readonly number[] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -372,6 +380,12 @@ function verifyUxAndA11y(root: Record<string, unknown>): {
   readonly zeroNativeScrollbars: boolean;
   readonly nonOverlappingBanners: boolean;
   readonly scrambleSplitMenuItems: number | null;
+  readonly mobileFocusModeVerified: boolean;
+  readonly mobileUnobstructedFocusPct: number | null;
+  readonly mobilePortraitCubeUnclipped: boolean;
+  readonly m3ExpressiveWavyProgressVerified: boolean;
+  readonly liveTelemetryTickerVerified: boolean;
+  readonly devValidatorQaNondestructiveVerified: boolean;
 } {
   const problems: string[] = [];
   const ux = root['ux_and_a11y'];
@@ -381,6 +395,12 @@ function verifyUxAndA11y(root: Record<string, unknown>): {
   let zeroNativeScrollbars = false;
   let nonOverlappingBanners = false;
   let scrambleSplitMenuItems: number | null = null;
+  let mobileFocusModeVerified = false;
+  let mobileUnobstructedFocusPct: number | null = null;
+  let mobilePortraitCubeUnclipped = false;
+  let m3ExpressiveWavyProgressVerified = false;
+  let liveTelemetryTickerVerified = false;
+  let devValidatorQaNondestructiveVerified = false;
 
   if (!isPlainRecord(ux)) {
     problems.push('missing ux_and_a11y object');
@@ -394,6 +414,21 @@ function verifyUxAndA11y(root: Record<string, unknown>): {
     wcagAaContrastPass = ux['wcag_aa_contrast_pass'] === true;
     zeroNativeScrollbars = ux['zero_native_scrollbars'] === true;
     nonOverlappingBanners = ux['non_overlapping_banners'] === true;
+    mobileFocusModeVerified = ux['mobile_focus_mode_verified'] === true;
+    mobilePortraitCubeUnclipped = ux['mobile_portrait_cube_unclipped'] === true;
+    m3ExpressiveWavyProgressVerified = ux['m3_expressive_wavy_progress_verified'] === true;
+    liveTelemetryTickerVerified = ux['live_telemetry_ticker_verified'] === true;
+    devValidatorQaNondestructiveVerified = ux['dev_validator_qa_nondestructive_verified'] === true;
+
+    const focusPct = ux['mobile_unobstructed_focus_pct'];
+    if (isFiniteNumber(focusPct)) {
+      mobileUnobstructedFocusPct = focusPct;
+    }
+    if (!isFiniteNumber(focusPct) || focusPct < MIN_MOBILE_FOCUS_UNOBSTRUCTED_PCT) {
+      problems.push(
+        `mobile_unobstructed_focus_pct=${String(focusPct)} (expected >= ${String(MIN_MOBILE_FOCUS_UNOBSTRUCTED_PCT)})`,
+      );
+    }
 
     const menuItems = ux['scramble_split_menu_items'];
     if (isFiniteNumber(menuItems)) {
@@ -427,13 +462,19 @@ function verifyUxAndA11y(root: Record<string, unknown>): {
     zeroNativeScrollbars,
     nonOverlappingBanners,
     scrambleSplitMenuItems,
+    mobileFocusModeVerified,
+    mobileUnobstructedFocusPct,
+    mobilePortraitCubeUnclipped,
+    m3ExpressiveWavyProgressVerified,
+    liveTelemetryTickerVerified,
+    devValidatorQaNondestructiveVerified,
     check: {
       id: 'e2e-ux-and-a11y',
-      name: 'All 6 UX upgrades, WCAG AA contrast, 48px targets & zero scrollbars',
+      name: 'All UX upgrades, M3E progress, Focus Mode, WCAG AA contrast, 48px targets & zero scrollbars',
       status: problems.length === 0 ? 'pass' : 'fail',
       detail:
         problems.length === 0
-          ? `13/13 UX/a11y flags true, menu_items=${String(scrambleSplitMenuItems)}, min_touch_target_px=${String(minTouchTargetPx)}`
+          ? `${String(REQUIRED_UX_BOOLEANS.length)}/${String(REQUIRED_UX_BOOLEANS.length)} UX/a11y flags true, menu_items=${String(scrambleSplitMenuItems)}, min_touch_target_px=${String(minTouchTargetPx)}, mobile_unobstructed_focus_pct=${String(mobileUnobstructedFocusPct)}`
           : problems.join('; '),
     },
   };
@@ -945,7 +986,7 @@ function verifyProofScreenshots(
     artifacts: verifiedArtifacts,
     check: {
       id: 'e2e-proof-screenshots',
-      name: 'All 4 proof screenshots exist, are non-empty, and pass PNG magic-byte validation',
+      name: 'All 6 proof screenshots exist, are non-empty, and pass PNG magic-byte validation',
       status: problems.length === 0 ? 'pass' : 'fail',
       detail:
         problems.length === 0
@@ -1042,6 +1083,12 @@ export function runM5BrowserE2eEval(options?: M5BrowserE2eEvalOptions): EvalSuit
     zero_native_scrollbars: ux.zeroNativeScrollbars,
     non_overlapping_banners: ux.nonOverlappingBanners,
     scramble_split_menu_items: ux.scrambleSplitMenuItems,
+    mobile_focus_mode_verified: ux.mobileFocusModeVerified,
+    mobile_unobstructed_focus_pct: ux.mobileUnobstructedFocusPct,
+    mobile_portrait_cube_unclipped: ux.mobilePortraitCubeUnclipped,
+    m3_expressive_wavy_progress_verified: ux.m3ExpressiveWavyProgressVerified,
+    live_telemetry_ticker_verified: ux.liveTelemetryTickerVerified,
+    dev_validator_qa_nondestructive_verified: ux.devValidatorQaNondestructiveVerified,
     optimal_tiers_verified: optimal.tiersVerifiedCount,
     optimal_benchmarks_verified: optimal.benchmarksVerified,
     indexeddb_cached_observed: optimal.indexeddbCachedObserved,

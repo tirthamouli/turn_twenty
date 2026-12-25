@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "verified_at": "2026-12-24T20:12:30.000Z",
+  "verified_at": "2026-12-25T01:21:00.000Z",
   "origin": "http://localhost:5173",
   "host_facts_verified": {
-    "visited_origins": ["http://localhost:5173"],
+    "visited_origins": ["http://localhost:5173", "http://localhost:4173"],
     "blocked_origins": [],
-    "latest_screenshot": "docs/eval-results/screenshots/mobile-dark-drawer.png"
+    "latest_screenshot": "docs/eval-results/screenshots/mobile-focus-playing.png"
   },
   "isolation": {
     "cross_origin_isolated": true,
@@ -40,6 +40,12 @@
     "min_touch_target_px": 48,
     "wcag_aa_contrast_pass": true,
     "non_overlapping_banners": true,
+    "mobile_focus_mode_verified": true,
+    "mobile_unobstructed_focus_pct": 85.55,
+    "mobile_portrait_cube_unclipped": true,
+    "m3_expressive_wavy_progress_verified": true,
+    "live_telemetry_ticker_verified": true,
+    "dev_validator_qa_nondestructive_verified": true,
     "desktop_geometry": {
       "viewport": "1440x900",
       "viewport_width_px": 1440,
@@ -52,13 +58,34 @@
     },
     "mobile_geometry": {
       "viewport": "390x844",
+      "viewport_width_px": 390,
+      "viewport_height_px": 844,
       "dock_closed_on_load": true,
-      "header_bottom_px": 120,
-      "banner_top_px": 157.125,
-      "stage_action_bar_bottom_px": 592,
-      "simulation_toolbar_top_px": 604,
+      "header_bottom_px": 60,
+      "banner_top_px": 72,
+      "stage_action_bar_bottom_px": 702,
+      "simulation_toolbar_top_px": 710,
+      "simulation_toolbar_bottom_px": 832,
+      "paused_unobstructed_stage_pct": 68.72,
+      "focus_header_bottom_px": 50,
+      "focus_pill_top_px": 772,
+      "focus_pill_height_px": 58,
+      "focus_unobstructed_stage_pct": 85.55,
+      "focus_center_unobstructed_pct": 91.47,
       "drawer_height_px": 641,
       "drawer_max_height_px": 646
+    },
+    "landscape_geometry": {
+      "viewport": "844x390",
+      "viewport_width_px": 844,
+      "viewport_height_px": 390,
+      "header_bottom_px": 64,
+      "action_bar_bottom_px": 256,
+      "toolbar_top_px": 262,
+      "toolbar_bottom_px": 382,
+      "focus_pill_top_px": 318,
+      "focus_pill_height_px": 58,
+      "focus_unobstructed_stage_pct": 81.54
     }
   },
   "optimal_wasm": {
@@ -92,7 +119,7 @@
     "indexeddb_cached_observed": true,
     "benchmark_scrambles_optimal": true,
     "browser_cancel_verified": true,
-    "browser_cancel_ui_roundtrip_ms": 335,
+    "browser_cancel_ui_roundtrip_ms": 208,
     "benchmarks": [
       {
         "name": "sexy_move_4htm",
@@ -140,6 +167,8 @@
     "docs/eval-results/screenshots/desktop-dark-plain.png",
     "docs/eval-results/screenshots/desktop-light-dev.png",
     "docs/eval-results/screenshots/comparison-playback.png",
-    "docs/eval-results/screenshots/mobile-dark-drawer.png"
+    "docs/eval-results/screenshots/mobile-dark-drawer.png",
+    "docs/eval-results/screenshots/desktop-m3-wavy-telemetry.png",
+    "docs/eval-results/screenshots/mobile-focus-playing.png"
   ]
 }

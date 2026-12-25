@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "project": "turn_twenty",
-  "generated_at": "2026-12-24T22:42:10.333Z",
-  "git_sha": "81431f45613ffaaabbb00544298f71e0447510ef",
+  "generated_at": "2026-12-25T01:29:05.890Z",
+  "git_sha": "4d6d987ea4f879a330c4010b14cdd2b179b974de",
   "node_version": "v24.15.0",
   "milestone": "M5",
   "summary": {
@@ -18,7 +18,7 @@
       "milestone": "M1",
       "name": "Core Mathematical & Group-Theory Invariants",
       "status": "pass",
-      "duration_ms": 265.79,
+      "duration_ms": 187.92,
       "thresholds": {
         "random_walk_steps": 10000,
         "parity_error_codes_verified": 8,
@@ -77,7 +77,7 @@
       "milestone": "M2",
       "name": "3D Pivot Snap-to-Grid & Playback Zero-Drift Stress",
       "status": "pass",
-      "duration_ms": 213.11,
+      "duration_ms": 157.98,
       "thresholds": {
         "consecutive_moves": 500,
         "deterministic_scrubs": 100,
@@ -126,7 +126,7 @@
       "milestone": "M3",
       "name": "Custom Kociemba Two-Phase Fast Solver (100 Random States)",
       "status": "pass",
-      "duration_ms": 4516.99,
+      "duration_ms": 3824.21,
       "thresholds": {
         "sample_size": 100,
         "pass_rate": 1,
@@ -138,21 +138,21 @@
         "sample_size": 100,
         "verified_solved": 100,
         "pass_rate": 1,
-        "table_init_ms": 573.58,
+        "table_init_ms": 442.44,
         "table_total_bytes": 5815005,
         "min_htm_moves": 17,
-        "avg_htm_moves": 20.02,
+        "avg_htm_moves": 19.96,
         "max_htm_moves": 22,
-        "p50_solve_ms": 27.25,
-        "p95_solve_ms": 80.07,
-        "max_solve_ms": 80.16
+        "p50_solve_ms": 21.38,
+        "p95_solve_ms": 80.06,
+        "max_solve_ms": 80.13
       },
       "checks": [
         {
           "id": "kociemba-table-init",
           "name": "Flat TypedArray build byte-length & zero-0xFF completeness",
           "status": "pass",
-          "detail": "init=573.58ms, bytes=5815005/5815005, unvisited=0"
+          "detail": "init=442.44ms, bytes=5815005/5815005, unvisited=0"
         },
         {
           "id": "kociemba-100-random-verification",
@@ -164,13 +164,13 @@
           "id": "kociemba-htm-bounds",
           "name": "Solution move counts within HTM upper bound (<= 22)",
           "status": "pass",
-          "detail": "min=17, avg=20.02, max=22 HTM (limit <= 22)"
+          "detail": "min=17, avg=19.96, max=22 HTM (limit <= 22)"
         },
         {
           "id": "kociemba-latency-gates",
           "name": "Solve latency gates (p50 <= 80ms, p95 <= 200ms)",
           "status": "pass",
-          "detail": "p50=27.25ms (<= 80ms), p95=80.07ms (<= 200ms), max=80.16ms"
+          "detail": "p50=21.38ms (<= 80ms), p95=80.06ms (<= 200ms), max=80.13ms"
         }
       ]
     },
@@ -179,7 +179,7 @@
       "milestone": "M3",
       "name": "Browser WASM Optimal Solver (cubeopt-wasm) Integrity & Cancel",
       "status": "pass",
-      "duration_ms": 515.07,
+      "duration_ms": 461.55,
       "thresholds": {
         "sha256_assets_verified": true,
         "hard_cancel_latency_ms_max": 100,
@@ -193,7 +193,7 @@
         "wasm_assets_total_bytes": 632591,
         "wasm_binary_checksum_pins_verified": true,
         "coop_coep_fallback_verified": true,
-        "hard_cancel_latency_ms": 0.32,
+        "hard_cancel_latency_ms": 0.31,
         "hard_cancel_trials": 5,
         "zero_cheat_bridge_verified": true,
         "zero_cheat_bridge_cases": 14,
@@ -225,7 +225,7 @@
           "id": "hard-cancel-latency",
           "name": "Hard cancel via worker.terminate() (< 100ms) & lazy respawn",
           "status": "pass",
-          "detail": "5 trials terminated cleanly (max=0.32ms < 100ms), lazy respawn verified"
+          "detail": "5 trials terminated cleanly (max=0.31ms < 100ms), lazy respawn verified"
         },
         {
           "id": "zero-cheat-facelet-bridge",
@@ -252,7 +252,7 @@
       "milestone": "M5",
       "name": "Antigravity Browser E2E Visual, WebGL & A11y Scorecard",
       "status": "pass",
-      "duration_ms": 3.16,
+      "duration_ms": 2.22,
       "thresholds": {
         "console_errors": 0,
         "webgl_errors": 0,
@@ -272,19 +272,25 @@
         "zero_native_scrollbars": true,
         "non_overlapping_banners": true,
         "scramble_split_menu_items": 6,
+        "mobile_focus_mode_verified": true,
+        "mobile_unobstructed_focus_pct": 85.55,
+        "mobile_portrait_cube_unclipped": true,
+        "m3_expressive_wavy_progress_verified": true,
+        "live_telemetry_ticker_verified": true,
+        "dev_validator_qa_nondestructive_verified": true,
         "optimal_tiers_verified": 2,
         "optimal_benchmarks_verified": 3,
         "indexeddb_cached_observed": true,
         "browser_cancel_verified": true,
         "production_subpath_preview_verified": true,
-        "screenshots_verified": 4
+        "screenshots_verified": 6
       },
       "checks": [
         {
           "id": "e2e-schema-and-host-facts",
           "name": "Evidence JSON schema_version, timestamp, origin & BROWSER_HOST_FACTS verification",
           "status": "pass",
-          "detail": "schema_version=1, verified_at=2026-12-24T20:12:30.000Z, origin=http://localhost:5173"
+          "detail": "schema_version=1, verified_at=2026-12-25T01:21:00.000Z, origin=http://localhost:5173"
         },
         {
           "id": "e2e-coop-coep-isolation",
@@ -306,9 +312,9 @@
         },
         {
           "id": "e2e-ux-and-a11y",
-          "name": "All 6 UX upgrades, WCAG AA contrast, 48px targets & zero scrollbars",
+          "name": "All UX upgrades, M3E progress, Focus Mode, WCAG AA contrast, 48px targets & zero scrollbars",
           "status": "pass",
-          "detail": "13/13 UX/a11y flags true, menu_items=6, min_touch_target_px=48"
+          "detail": "18/18 UX/a11y flags true, menu_items=6, min_touch_target_px=48, mobile_unobstructed_focus_pct=85.55"
         },
         {
           "id": "e2e-desktop-geometry",
@@ -320,7 +326,7 @@
           "id": "e2e-mobile-geometry",
           "name": "Mobile (390x844) dock-closed, safe-zone & 76dvh drawer geometry",
           "status": "pass",
-          "detail": "dock_closed=true, header_bottom=120 < banner_top=157.125, drawer=641/646px"
+          "detail": "dock_closed=true, header_bottom=60 < banner_top=72, drawer=641/646px"
         },
         {
           "id": "e2e-optimal-wasm-benchmarks",
@@ -336,16 +342,18 @@
         },
         {
           "id": "e2e-proof-screenshots",
-          "name": "All 4 proof screenshots exist, are non-empty, and pass PNG magic-byte validation",
+          "name": "All 6 proof screenshots exist, are non-empty, and pass PNG magic-byte validation",
           "status": "pass",
-          "detail": "4/4 PNG screenshots verified"
+          "detail": "6/6 PNG screenshots verified"
         }
       ],
       "artifacts": [
         "docs/eval-results/screenshots/desktop-dark-plain.png",
         "docs/eval-results/screenshots/desktop-light-dev.png",
         "docs/eval-results/screenshots/comparison-playback.png",
-        "docs/eval-results/screenshots/mobile-dark-drawer.png"
+        "docs/eval-results/screenshots/mobile-dark-drawer.png",
+        "docs/eval-results/screenshots/desktop-m3-wavy-telemetry.png",
+        "docs/eval-results/screenshots/mobile-focus-playing.png"
       ]
     }
   ]

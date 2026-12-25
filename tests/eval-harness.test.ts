@@ -844,4 +844,114 @@ describe('eval harness', () => {
       'fail',
     );
   }, 30_000);
+
+  it('T7-m5-ux-perf-focus-and-6-screenshots: validates M3E progress, live telemetry, Validator QA, Focus Mode, unclipped cube & all 6 proof screenshots', () => {
+    const m5Pass = runM5BrowserE2eEval({ repoRoot: REPO_ROOT });
+    expect(m5Pass.status).toBe('pass');
+    expect(m5Pass.metrics['screenshots_verified']).toBe(6);
+    expect(m5Pass.metrics['mobile_focus_mode_verified']).toBe(true);
+    expect(m5Pass.metrics['mobile_unobstructed_focus_pct']).toBeGreaterThanOrEqual(83);
+    expect(m5Pass.metrics['mobile_portrait_cube_unclipped']).toBe(true);
+    expect(m5Pass.metrics['m3_expressive_wavy_progress_verified']).toBe(true);
+    expect(m5Pass.metrics['live_telemetry_ticker_verified']).toBe(true);
+    expect(m5Pass.metrics['dev_validator_qa_nondestructive_verified']).toBe(true);
+    expect(m5Pass.checks.find((c) => c.id === 'e2e-proof-screenshots')?.name).toContain(
+      'All 6 proof screenshots',
+    );
+
+    const tempDir = createTempOutDir();
+    const baseEvidence = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, 'evals', 'm5-e2e-results.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    const baseUx = (baseEvidence['ux_and_a11y'] ?? {}) as Record<string, unknown>;
+    const baseScreenshots = (baseEvidence['screenshots'] ?? []) as string[];
+
+    // Negative: missing 5th screenshot
+    const missing5thPath = path.join(tempDir, 'missing-5th.json');
+    fs.writeFileSync(
+      missing5thPath,
+      JSON.stringify({
+        ...baseEvidence,
+        screenshots: baseScreenshots.filter(
+          (item) => item !== 'docs/eval-results/screenshots/desktop-m3-wavy-telemetry.png',
+        ),
+      }),
+    );
+    const missing5thResult = runM5BrowserE2eEval({ repoRoot: REPO_ROOT, resultsPath: missing5thPath });
+    expect(missing5thResult.status).toBe('fail');
+    expect(missing5thResult.checks.find((c) => c.id === 'e2e-proof-screenshots')?.status).toBe('fail');
+
+    // Negative: missing 6th screenshot
+    const missing6thPath = path.join(tempDir, 'missing-6th.json');
+    fs.writeFileSync(
+      missing6thPath,
+      JSON.stringify({
+        ...baseEvidence,
+        screenshots: baseScreenshots.filter(
+          (item) => item !== 'docs/eval-results/screenshots/mobile-focus-playing.png',
+        ),
+      }),
+    );
+    const missing6thResult = runM5BrowserE2eEval({ repoRoot: REPO_ROOT, resultsPath: missing6thPath });
+    expect(missing6thResult.status).toBe('fail');
+    expect(missing6thResult.checks.find((c) => c.id === 'e2e-proof-screenshots')?.status).toBe('fail');
+
+    // Negative: mobile_unobstructed_focus_pct < 83
+    const lowFocusPctPath = path.join(tempDir, 'low-focus-pct.json');
+    fs.writeFileSync(
+      lowFocusPctPath,
+      JSON.stringify({
+        ...baseEvidence,
+        ux_and_a11y: { ...baseUx, mobile_unobstructed_focus_pct: 82.9 },
+      }),
+    );
+    const lowFocusPctResult = runM5BrowserE2eEval({
+      repoRoot: REPO_ROOT,
+      resultsPath: lowFocusPctPath,
+    });
+    expect(lowFocusPctResult.status).toBe('fail');
+    expect(lowFocusPctResult.checks.find((c) => c.id === 'e2e-ux-and-a11y')?.status).toBe('fail');
+
+    // Negative: missing mobile_unobstructed_focus_pct
+    const noFocusPctUx = { ...baseUx };
+    delete noFocusPctUx['mobile_unobstructed_focus_pct'];
+    const noFocusPctPath = path.join(tempDir, 'no-focus-pct.json');
+    fs.writeFileSync(
+      noFocusPctPath,
+      JSON.stringify({
+        ...baseEvidence,
+        ux_and_a11y: noFocusPctUx,
+      }),
+    );
+    const noFocusPctResult = runM5BrowserE2eEval({
+      repoRoot: REPO_ROOT,
+      resultsPath: noFocusPctPath,
+    });
+    expect(noFocusPctResult.status).toBe('fail');
+    expect(noFocusPctResult.checks.find((c) => c.id === 'e2e-ux-and-a11y')?.status).toBe('fail');
+
+    // Negative: each new UX boolean set to false
+    const newUxFlags = [
+      'mobile_focus_mode_verified',
+      'mobile_portrait_cube_unclipped',
+      'm3_expressive_wavy_progress_verified',
+      'live_telemetry_ticker_verified',
+      'dev_validator_qa_nondestructive_verified',
+    ] as const;
+
+    for (const flag of newUxFlags) {
+      const flagPath = path.join(tempDir, `false-${flag}.json`);
+      fs.writeFileSync(
+        flagPath,
+        JSON.stringify({
+          ...baseEvidence,
+          ux_and_a11y: { ...baseUx, [flag]: false },
+        }),
+      );
+      const flagResult = runM5BrowserE2eEval({ repoRoot: REPO_ROOT, resultsPath: flagPath });
+      expect(flagResult.status).toBe('fail');
+      expect(flagResult.metrics[flag]).toBe(false);
+      expect(flagResult.checks.find((c) => c.id === 'e2e-ux-and-a11y')?.status).toBe('fail');
+    }
+  });
 });
